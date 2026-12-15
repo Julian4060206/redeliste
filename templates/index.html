@@ -6,6 +6,25 @@
     <title>{{ title }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>tailwind.config = { darkMode: 'media' }</script>
+    <style>
+        @keyframes floatFlameUp {
+            0% {
+                opacity: 1;
+                transform: translate(-50%, 0) scale(0.9);
+            }
+            60% {
+                opacity: 0.95;
+                transform: translate(-50%, -26px) scale(1.2);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(-50%, -44px) scale(0.85);
+            }
+        }
+        .flame-float-anim {
+            animation: floatFlameUp 0.85s ease-out forwards;
+        }
+    </style>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 font-sans antialiased max-w-md mx-auto transition-colors duration-300 flex flex-col min-h-screen">
     
@@ -21,9 +40,27 @@
 
         <div id="mainSection" class="hidden">
             <div class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-md mb-6 transition-colors duration-300 flex flex-col gap-4">
-                <h2 class="text-lg font-semibold" id="actionTitle">Aktionen</h2>
+                <div class="flex justify-between items-center">
+                    <h2 class="text-lg font-semibold" id="actionTitle">Aktionen</h2>
+
+                    <div class="relative">
+                        <button id="flameBtn" onclick="sendFlame()" title="Flammen-Reaktion senden (60s-Zähler)"
+                                class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-100 hover:bg-orange-200 dark:bg-orange-900/40 dark:hover:bg-orange-900/70 text-orange-700 dark:text-orange-300 border border-orange-300 dark:border-orange-700 text-sm font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed">
+                            <span>🔥</span>
+                            <span id="flameCount">0</span>
+                            <span class="text-[11px] font-normal text-orange-600/80 dark:text-orange-400/80">/ 60s</span>
+                            <span id="flameCooldownBadge" class="hidden text-[11px] font-mono bg-orange-200/80 dark:bg-orange-800/70 px-1.5 py-0.5 rounded"></span>
+                        </button>
+                        <div id="flameAnimLayer" class="pointer-events-none absolute inset-0 overflow-visible"></div>
+                    </div>
+                </div>
                 
                 <input type="text" id="nameInput" placeholder="Dein Name..." class="border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white p-2 rounded w-full focus:ring focus:ring-blue-200 dark:focus:ring-blue-800 outline-none transition-colors">
+
+                <label id="onTopicLabel" class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer select-none">
+                    <input type="checkbox" id="onTopicCheckbox" class="rounded border-gray-300 dark:border-gray-600 text-sky-600 focus:ring-sky-500">
+                    <span>Direkt als „Zum aktuellen Thema“ markieren</span>
+                </label>
 
                 <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg border border-gray-200 dark:border-gray-600 flex flex-col gap-2">
                     <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-300">Reguläre Wortmeldung</h3>
@@ -60,13 +97,25 @@
         let myNormalId = sessionStorage.getItem('myNormalId') ? parseInt(sessionStorage.getItem('myNormalId')) : null;
         let myGoId = sessionStorage.getItem('myGoId') ? parseInt(sessionStorage.getItem('myGoId')) : null;
         let mySavedName = sessionStorage.getItem('myName') || ''; 
-        let userToken = sessionStorage.getItem('userToken') || ''; // Das gespeicherte Anwender-Passwort
+        let userToken = sessionStorage.getItem('userToken') || '';
+        let ownerTokens = JSON.parse(sessionStorage.getItem('ownerTokens') || '{}');
         
         let currentList = [];
         let isFrozen = false;
         let ws;
 
-        // Auto-Login, falls das Passwort in dieser Session schon eingegeben wurde
+        const FLAME_COOLDOWN_MS = Math.max(0, Number({{ flame_cooldown_seconds | default(5) }}) * 1000);
+        const clientId = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+        let flameCooldownUntil = 0;
+        let flameCooldownTimer = null;
+
+        function saveOwnerTokens() {
+            sessionStorage.setItem('ownerTokens', JSON.stringify(ownerTokens));
+        }
+
         if (userToken) {
             document.getElementById('loginSection').classList.add('hidden');
             document.getElementById('mainSection').classList.remove('hidden');
@@ -77,7 +126,6 @@
             const inputToken = document.getElementById('pwInput').value;
             if (!inputToken) return;
             
-            // Server fragen, ob das Passwort stimmt
             const res = await fetch(`/api/user/ping`, { 
                 method: 'POST', headers: { 'X-User-Token': inputToken } 
             });
@@ -95,6 +143,51 @@
             }
         }
 
+        function spawnFloatingFlame() {
+            const layer = document.getElementById('flameAnimLayer');
+            if (!layer) return;
+            const el = document.createElement('span');
+            el.textContent = '🔥';
+            const randomOffset = Math.floor(Math.random() * 24) - 12;
+            el.style.left = `calc(50% + ${randomOffset}px)`;
+            el.style.top = '0px';
+            el.className = 'absolute text-lg flame-float-anim select-none';
+            layer.appendChild(el);
+            setTimeout(() => el.remove(), 900);
+        }
+
+        function updateFlameCooldownUI() {
+            const btn = document.getElementById('flameBtn');
+            const badge = document.getElementById('flameCooldownBadge');
+            if (!btn || !badge) return;
+
+            const remainingMs = flameCooldownUntil - Date.now();
+            if (remainingMs > 0) {
+                const secondsLeft = Math.ceil(remainingMs / 1000);
+                btn.disabled = true;
+                badge.textContent = `${secondsLeft}s`;
+                badge.classList.remove('hidden');
+            } else {
+                btn.disabled = false;
+                badge.textContent = '';
+                badge.classList.add('hidden');
+                if (flameCooldownTimer) {
+                    clearInterval(flameCooldownTimer);
+                    flameCooldownTimer = null;
+                }
+            }
+        }
+
+        function startFlameCooldown(durationMs = FLAME_COOLDOWN_MS) {
+            if (durationMs <= 0) return;
+            flameCooldownUntil = Date.now() + durationMs;
+            updateFlameCooldownUI();
+            if (flameCooldownTimer) {
+                clearInterval(flameCooldownTimer);
+            }
+            flameCooldownTimer = setInterval(updateFlameCooldownUI, 200);
+        }
+
         function connect() {
             const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${protocol}//${location.host}/ws`);
@@ -103,6 +196,10 @@
                 const data = JSON.parse(event.data);
                 currentList = data.list;
                 isFrozen = data.is_frozen;
+                document.getElementById('flameCount').textContent = data.flames_60s ?? 0;
+                if (data.flame_pulse) {
+                    spawnFloatingFlame();
+                }
                 renderList(currentList);
             };
             
@@ -110,12 +207,27 @@
         }
 
         function updateUI(list) {
-            if (myNormalId && !list.some(p => p.id === myNormalId)) {
-                myNormalId = null; sessionStorage.removeItem('myNormalId');
+            const activeIds = new Set(list.map(p => p.id));
+
+            if (myNormalId && !activeIds.has(myNormalId)) {
+                delete ownerTokens[String(myNormalId)];
+                myNormalId = null;
+                sessionStorage.removeItem('myNormalId');
+                saveOwnerTokens();
             }
-            if (myGoId && !list.some(p => p.id === myGoId)) {
-                myGoId = null; sessionStorage.removeItem('myGoId');
+            if (myGoId && !activeIds.has(myGoId)) {
+                delete ownerTokens[String(myGoId)];
+                myGoId = null;
+                sessionStorage.removeItem('myGoId');
+                saveOwnerTokens();
             }
+
+            Object.keys(ownerTokens).forEach(idKey => {
+                if (!activeIds.has(parseInt(idKey, 10))) {
+                    delete ownerTokens[idKey];
+                    saveOwnerTokens();
+                }
+            });
 
             const nameInput = document.getElementById('nameInput');
             if (!nameInput.value && mySavedName) nameInput.value = mySavedName;
@@ -143,15 +255,19 @@
                 document.getElementById('leaveGoBtn').classList.add('hidden');
             }
 
-            if ((myNormalId && myGoId) || (isFrozen && myGoId)) {
+            const canJoinAnything = !(myNormalId && myGoId) && !(isFrozen && myGoId);
+            if (!canJoinAnything) {
                 nameInput.classList.add('hidden');
+                document.getElementById('onTopicLabel').classList.add('hidden');
             } else {
                 nameInput.classList.remove('hidden');
+                document.getElementById('onTopicLabel').classList.remove('hidden');
             }
         }
 
         async function joinList(isGo) {
             const nameInput = document.getElementById('nameInput');
+            const onTopicCheckbox = document.getElementById('onTopicCheckbox');
             const btn = isGo ? document.getElementById('btnGO') : document.getElementById('btnNormal');
             
             if (!nameInput.value.trim()) return;
@@ -166,10 +282,13 @@
                 const res = await fetch('/api/join', {
                     method: 'POST', 
                     headers: { 'Content-Type': 'application/json', 'X-User-Token': userToken },
-                    body: JSON.stringify({ name: mySavedName, is_go: isGo })
+                    body: JSON.stringify({
+                        name: mySavedName,
+                        is_go: isGo,
+                        on_topic: Boolean(onTopicCheckbox.checked)
+                    })
                 });
                 
-                // Falls das Passwort zwischendurch vom Admin geändert wurde
                 if (res.status === 401) {
                     alert("Sitzung abgelaufen oder Passwort falsch!");
                     sessionStorage.removeItem('userToken');
@@ -184,6 +303,11 @@
                 
                 const data = await res.json();
                 
+                if (data.owner_token) {
+                    ownerTokens[String(data.id)] = data.owner_token;
+                    saveOwnerTokens();
+                }
+
                 if (isGo) {
                     myGoId = data.id;
                     sessionStorage.setItem('myGoId', myGoId);
@@ -191,7 +315,8 @@
                     myNormalId = data.id;
                     sessionStorage.setItem('myNormalId', myNormalId);
                 }
-                
+
+                onTopicCheckbox.checked = false;
                 renderList(currentList); 
             } finally {
                 nameInput.disabled = false;
@@ -203,6 +328,9 @@
             let tempId = isGo ? myGoId : myNormalId;
             if (!tempId) return;
             
+            delete ownerTokens[String(tempId)];
+            saveOwnerTokens();
+
             if (isGo) {
                 myGoId = null;
                 sessionStorage.removeItem('myGoId');
@@ -219,11 +347,57 @@
                 body: JSON.stringify({ id: tempId })
             });
 
-            // Falls das Passwort zwischendurch vom Admin geändert wurde
             if (res.status === 401) {
                 alert("Sitzung abgelaufen oder Passwort falsch!");
                 sessionStorage.removeItem('userToken');
                 location.reload();
+            }
+        }
+
+        async function toggleMyTopic(entryId) {
+            const ownerToken = ownerTokens[String(entryId)];
+            if (!ownerToken) return;
+
+            const res = await fetch('/api/toggle_topic', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-User-Token': userToken,
+                    'X-Owner-Token': ownerToken
+                },
+                body: JSON.stringify({ id: entryId })
+            });
+
+            if (res.status === 401) {
+                alert("Sitzung abgelaufen oder Passwort falsch!");
+                sessionStorage.removeItem('userToken');
+                location.reload();
+            }
+        }
+
+        async function sendFlame() {
+            if (Date.now() < flameCooldownUntil) return;
+
+            startFlameCooldown(FLAME_COOLDOWN_MS);
+
+            const res = await fetch('/api/reaction/flame', {
+                method: 'POST',
+                headers: {
+                    'X-User-Token': userToken,
+                    'X-Client-Id': clientId
+                }
+            });
+
+            if (res.status === 401) {
+                alert("Sitzung abgelaufen oder Passwort falsch!");
+                sessionStorage.removeItem('userToken');
+                location.reload();
+                return;
+            }
+
+            if (res.status === 429) {
+                const retryAfter = parseInt(res.headers.get('Retry-After') || '5', 10);
+                startFlameCooldown(Math.max(1000, retryAfter * 1000));
             }
         }
 
@@ -238,16 +412,34 @@
             
             container.innerHTML = list.map((p, index) => {
                 const isMe = (p.id === myNormalId) || (p.id === myGoId);
+                const canToggleTopic = Boolean(ownerTokens[String(p.id)]);
                 const activeClasses = p.active 
                     ? 'bg-blue-100 border-blue-400 dark:bg-blue-900 dark:border-blue-600 font-bold' 
                     : (p.is_go ? 'bg-amber-50 border-amber-300 dark:bg-amber-900/20 dark:border-amber-700' : 'bg-gray-50 border-gray-200 dark:bg-gray-700 dark:border-gray-600');
                 const meRing = isMe ? 'ring-2 ring-green-400 dark:ring-green-500' : '';
                 const goBadge = p.is_go ? '<span class="text-[10px] font-bold bg-amber-500 text-white px-2 py-0.5 rounded shadow ml-2">GO</span>' : '';
+
+                let topicElement = '';
+                if (canToggleTopic) {
+                    const btnStyle = p.on_topic
+                        ? 'bg-sky-600 text-white hover:bg-sky-700'
+                        : 'bg-white dark:bg-gray-800 text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-700 hover:bg-sky-50 dark:hover:bg-sky-900/30';
+                    const btnLabel = p.on_topic ? '✓ Zum Thema' : '+ Zum Thema';
+                    topicElement = `<button onclick="toggleMyTopic(${p.id})" class="text-[11px] font-semibold px-2 py-0.5 rounded shadow-sm transition-colors ${btnStyle}">${btnLabel}</button>`;
+                } else if (p.on_topic) {
+                    topicElement = '<span class="text-[11px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200 px-2 py-0.5 rounded">Zum Thema</span>';
+                }
                 
                 return `
-                <li class="p-3 rounded-lg border flex justify-between items-center transition-colors ${activeClasses} ${meRing}">
-                    <span><span class="text-gray-400 dark:text-gray-400 mr-2">${index + 1}.</span> ${p.name} ${goBadge} <span class="text-sm text-gray-500 dark:text-gray-300">${isMe ? '(Du)' : ''}</span></span>
-                    ${p.active ? '<span class="text-xs bg-blue-500 text-white px-2 py-1 rounded-full animate-pulse shadow">Spricht</span>' : ''}
+                <li class="p-3 rounded-lg border flex justify-between items-center gap-2 transition-colors ${activeClasses} ${meRing}">
+                    <div class="flex flex-wrap items-center gap-y-1 min-w-0">
+                        <span class="text-gray-400 dark:text-gray-400 mr-2">${index + 1}.</span>
+                        <span class="truncate">${p.name}</span>
+                        ${goBadge}
+                        <span class="text-sm text-gray-500 dark:text-gray-300 ml-1">${isMe ? '(Du)' : ''}</span>
+                        <span class="ml-2">${topicElement}</span>
+                    </div>
+                    ${p.active ? '<span class="text-xs bg-blue-500 text-white px-2 py-1 rounded-full animate-pulse shadow shrink-0">Spricht</span>' : ''}
                 </li>`;
             }).join('');
         }

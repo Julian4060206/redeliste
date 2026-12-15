@@ -1,5 +1,6 @@
 {
-  "title": "Meine Sitzung",
-  "admin_password": "bitte_aendern",
-  "user_password": "Test456"
+    "title": "Meine Redeliste",
+    "admin_password": "dein_sicheres_admin_passwort",
+    "user_password": "dein_sicheres_user_passwort",
+    "flame_cooldown_seconds": 5
 }

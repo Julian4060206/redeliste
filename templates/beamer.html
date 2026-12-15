@@ -9,10 +9,17 @@
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 font-sans antialiased transition-colors duration-300 h-screen overflow-hidden flex flex-col">
 
-    <h1 class="text-2xl font-bold border-b-2 border-blue-600 dark:border-blue-400 pb-2 mb-4 shrink-0">Aktuelle Redeliste</h1>
+    <div class="flex justify-between items-center border-b-2 border-blue-600 dark:border-blue-400 pb-2 mb-4 shrink-0 gap-2">
+        <h1 class="text-2xl font-bold truncate">Aktuelle Redeliste</h1>
+        <div id="beamerFlameBadge" class="hidden shrink-0 items-center gap-1.5 bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border border-orange-300 dark:border-orange-700 px-3 py-1 rounded-full text-sm font-bold">
+            <span>🔥</span>
+            <span id="beamerFlameCount">0</span>
+            <span class="text-xs font-normal opacity-80">/ 60s</span>
+        </div>
+    </div>
     
     <ul id="beamerList" class="space-y-3 overflow-y-auto flex-grow pr-2">
-        </ul>
+    </ul>
 
     <script>
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -23,6 +30,18 @@
             const listElement = document.getElementById("beamerList");
             listElement.innerHTML = "";
 
+            const flameBadge = document.getElementById("beamerFlameBadge");
+            const flameCount = document.getElementById("beamerFlameCount");
+            const count = data.flames_60s ?? 0;
+            flameCount.textContent = count;
+            if (count > 0) {
+                flameBadge.classList.remove("hidden");
+                flameBadge.classList.add("flex");
+            } else {
+                flameBadge.classList.add("hidden");
+                flameBadge.classList.remove("flex");
+            }
+
             if (data.list.length === 0) {
                 listElement.innerHTML = "<li class='text-gray-500 dark:text-gray-400 italic text-center py-4'>Aktuell keine Wortmeldungen</li>";
                 return;
@@ -31,10 +50,8 @@
             data.list.forEach(person => {
                 const li = document.createElement("li");
                 
-                // Basis-Klassen für jedes Listenelement
                 let baseClasses = "p-3 rounded-lg shadow border flex justify-between items-center text-lg transition-all duration-300 ";
 
-                // Styling je nach Status (Aktiv, GO, Normal)
                 if (person.active) {
                     baseClasses += "bg-blue-600 border-blue-700 text-white font-bold transform scale-[1.02]";
                 } else if (person.is_go) {
@@ -45,10 +62,12 @@
 
                 li.className = baseClasses;
 
-                let innerHTML = `<span>${person.name}</span>`;
+                let innerHTML = `<span class="truncate mr-2">${person.name}</span>`;
 
-                // Badges hinzufügen
-                let badges = `<div class="flex gap-2">`;
+                let badges = `<div class="flex gap-2 shrink-0 items-center">`;
+                if (person.on_topic) {
+                    badges += `<span class="${person.active ? 'bg-sky-200 text-sky-900' : 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200'} text-xs font-semibold px-2 py-1 rounded shadow-sm">Zum Thema</span>`;
+                }
                 if (person.is_go) {
                     badges += `<span class="${person.active ? 'bg-amber-400 text-amber-900' : 'bg-amber-500 text-white'} text-xs font-bold px-2 py-1 rounded shadow-sm">GO</span>`;
                 }

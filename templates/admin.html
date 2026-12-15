@@ -57,12 +57,10 @@
     </footer>
 
     <script>
-        // Prüfe, ob in der aktuellen Session schon ein Token (Passwort) hinterlegt wurde.
         let token = sessionStorage.getItem('adminToken') || '';
         let ws;
-        let sortableInstance = null; // Merkt sich die aktuelle Drag&Drop-Instanz
+        let sortableInstance = null;
 
-        // Auto-Login, falls das Token noch da ist. Überspringt den Login-Screen.
         if (token) {
             document.getElementById('loginSection').classList.add('hidden');
             document.getElementById('adminSection').classList.remove('hidden');
@@ -73,7 +71,6 @@
             const inputToken = document.getElementById('pwInput').value;
             if (!inputToken) return;
             
-            // Server-Validierung des Passworts via Ping-Request (verhindert "faulen Login")
             const res = await fetch(`/api/admin/action?action=ping`, { 
                 method: 'POST', headers: { 'X-Admin-Token': inputToken } 
             });
@@ -82,7 +79,6 @@
                 alert("Falsches Passwort!");
                 document.getElementById('pwInput').value = '';
             } else {
-                // Passwort ist korrekt: Speichern, UI umschalten und WebSocket starten
                 token = inputToken;
                 sessionStorage.setItem('adminToken', token);
                 document.getElementById('pwInput').value = '';
@@ -93,49 +89,12 @@
         }
 
         function connect() {
-            // Automatische Erkennung, ob wir sicheres (wss) oder unsicheres (ws) WebSocket brauchen (wichtig für Tailscale Funnel)
             const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-            ws = new WebSocket(`${protocol}//${location.host}/ws`);
-            
-            // Bei jeder neuen Nachricht vom Server wird die Liste und der Freeze-Status geupdatet
-            ws.onmessage = (event) => {
-                const data = JSON.parse(event.data);
-                renderAdminList(data.list);
-                updateFreezeUI(data.is_frozen);
-            };
-            
-            // Auto-Reconnect, falls die Verbindung (z.B. bei Handy-Sperre) abbricht
-            ws.onclose = () => setTimeout(connect, 2000);
-        }
-
-        function updateFreezeUI(isFrozen) {
-            // Passt den Button visuell an den aktuellen Server-Zustand an
-            const btn = document.getElementById('freezeBtn');
-            if (isFrozen) {
-                btn.innerHTML = '🔓 Liste entsperren';
-                btn.className = 'w-full bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300 px-4 py-2 rounded shadow hover:bg-green-200 transition-colors border border-green-300 dark:border-green-700';
-            } else {
-                btn.innerHTML = '🔒 Liste sperren (Freeze)';
-                btn.className = 'w-full bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300 px-4 py-2 rounded shadow hover:bg-orange-200 transition-colors border border-orange-300 dark:border-orange-700';
-            }
-        }
-
-        async function action(type, id = null) {
-            // Zentraler Dispatcher für alle Admin-Interaktionen (Aufrufen, Kicken, Freeze, etc.)
-            const nameInput = document.getElementById('addName');
-            const name = type === 'add' ? nameInput.value.trim() : null;
-            
-            // Verhindert das Hinzufügen von leeren Strings
-            if (type === 'add' && !name) return; 
-
-            // API URL bauen
-            let url = `/api/admin/action?action=${type}`;
-            if (id) url += `&target_id=${id}`;
-            if (name) url += `&new_name=${encodeURIComponent(name)}`;
+            ws = new WebSocket(`${protocol}//${location.host}/ws`);  ws.onmessage = (event) => { const data = JSON.parse(event.data); renderAdminList(data.list); updateFreezeUI(data.is_frozen); };  ws.onclose = () => setTimeout(connect, 2000); }  function updateFreezeUI(isFrozen) { const btn = document.getElementById('freezeBtn'); if (isFrozen) { btn.innerHTML = '🔓 Liste entsperren'; btn.className = 'w-full bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300 px-4 py-2 rounded shadow hover:bg-green-200 transition-colors border border-green-300 dark:border-green-700'; } else { btn.innerHTML = '🔒 Liste sperren (Freeze)'; btn.className = 'w-full bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300 px-4 py-2 rounded shadow hover:bg-orange-200 transition-colors border border-orange-300 dark:border-orange-700'; } }  async function action(type, id = null) { const nameInput = document.getElementById('addName'); const name = type === 'add' ? nameInput.value.trim() : null;  if (type === 'add' && !name) return;  let url = `/api/admin/action?action=${type}`;
+            if (id) url += `&target_id=${id}`; if (name) url += `&new_name=${encodeURIComponent(name)}`;
             
             const res = await fetch(url, { method: 'POST', headers: { 'X-Admin-Token': token } });
             
-            // Falls das Passwort in der Zwischenzeit ungültig wurde oder der Server resettet ist
             if (res.status === 401) { 
                 alert("Sitzung abgelaufen oder Passwort falsch!"); 
                 sessionStorage.removeItem('adminToken'); 
@@ -143,19 +102,15 @@
                 return;
             }
             
-            // Inputfeld aufräumen nach erfolgreichem Hinzufügen
             if (type === 'add') nameInput.value = ''; 
         }
 
         async function clearList() {
-            // Guard-Clause, damit die Liste nicht aus Versehen gelöscht wird
             if (!confirm("Möchtest du wirklich die gesamte Redeliste leeren?")) return;
             action('clear');
         }
 
         async function saveOrder() {
-            // Wird von SortableJS aufgerufen, wenn Drag&Drop beendet wurde.
-            // Holt sich die IDs aller Listenelemente in der neuen Reihenfolge und pusht das Array an den Server.
             const order = Array.from(document.getElementById('adminList').children).map(li => parseInt(li.dataset.id));
             await fetch(`/api/admin/action?action=reorder`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token },
@@ -166,27 +121,34 @@
         function renderAdminList(list) {
             const container = document.getElementById('adminList');
             
-            // Generiert das HTML für die Liste...
-            container.innerHTML = list.map(p => `
+            container.innerHTML = list.map(p => {
+                const topicBadge = p.on_topic
+                    ? '<span class="text-[10px] bg-sky-600 text-white px-2 py-0.5 rounded ml-2 shrink-0">Zum Thema</span>'
+                    : '';
+                const topicBtnClass = p.on_topic
+                    ? 'bg-sky-600 text-white hover:bg-sky-700'
+                    : 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300 hover:bg-sky-200 dark:hover:bg-sky-900/70';
+
+                return `
                 <li data-id="${p.id}" class="p-3 rounded-lg border flex flex-wrap sm:flex-nowrap justify-between items-center transition-colors gap-2 ${p.active ? 'bg-red-100 border-red-400 dark:bg-red-900 dark:border-red-600' : (p.is_go ? 'bg-amber-50 border-amber-300 dark:bg-amber-900/20 dark:border-amber-700' : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600')}">
-                    <div class="font-semibold select-none flex items-center flex-grow min-w-0">
+                    <div class="font-semibold select-none flex items-center flex-wrap flex-grow min-w-0 gap-y-1">
                         <span class="drag-handle cursor-move mr-3 text-gray-400 text-xl px-2 py-1 bg-gray-200 dark:bg-gray-600 rounded active:bg-gray-300">☰</span>
-                        <span class="truncate">${p.name}</span> 
-                        ${p.is_go ? '<span class="text-[10px] bg-amber-500 text-white px-2 py-0.5 rounded ml-2 shrink-0">GO</span>' : ''}
+                        <span class="truncate">${p.name}</span>${p.is_go ? '<span class="text-[10px] bg-amber-500 text-white px-2 py-0.5 rounded ml-2 shrink-0">GO</span>' : ''}
+                        ${topicBadge}
                     </div>
                     <div class="flex gap-2 shrink-0">
-                        <button onclick="action('activate', ${p.id})" class="text-sm bg-blue-500 text-white px-4 py-2 rounded shadow hover:bg-blue-600">Aufrufen</button>
-                        <button onclick="action('remove', ${p.id})" class="text-sm bg-gray-500 text-white px-4 py-2 rounded shadow hover:bg-gray-600">X</button>
+                        <button onclick="action('toggle_topic', ${p.id})" title="Zum aktuellen Thema umschalten" class="text-xs px-2.5 py-2 rounded shadow transition-colors ${topicBtnClass}">🎯</button>
+                        <button onclick="action('activate', ${p.id})" class="text-sm bg-blue-500 text-white px-3 py-2 rounded shadow hover:bg-blue-600">Aufrufen</button>
+                        <button onclick="action('remove', ${p.id})" class="text-sm bg-gray-500 text-white px-3 py-2 rounded shadow hover:bg-gray-600">X</button>
                     </div>
                 </li>
-            `).join('');
+            `;
+            }).join('');
             
-            // NEU: Räumt den alten Drag&Drop-Geist auf, falls es einen gibt!
             if (sortableInstance) {
                 sortableInstance.destroy();
             }
             
-            // Speichert die neue Instanz in der Variablen
             sortableInstance = new Sortable(container, { 
                 animation: 150, 
                 handle: '.drag-handle',
@@ -217,7 +179,6 @@
             }
             window.open('/beamer', 'Beamer', 'width=350,height=800,left=100,top=100,menubar=no,toolbar=no,location=no');
         }
-
     </script>
 </body>
 </html>
