@@ -48,8 +48,7 @@
                 <div class="flex justify-between items-center">
                     <h2 class="text-lg font-semibold" id="actionTitle">Aktionen</h2>
 
-                    <div class="relative">
-                        {% if not flames_enabled %}<style>#flameBtn {display:none}</style>{% endif %}
+                    <div class="relative" id="reactionPanel" hidden>
                         <button id="flameBtn" onclick="sendFlame()" title="Flammen-Reaktion senden (60s-Zähler)"
                                 class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-100 hover:bg-orange-200 dark:bg-orange-900/40 dark:hover:bg-orange-900/70 text-orange-700 dark:text-orange-300 border border-orange-300 dark:border-orange-700 text-sm font-semibold shadow-sm transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed">
                             <span>🔥</span>
@@ -110,7 +109,7 @@
         let isFrozen = false;
         let ws;
 
-        const FLAME_COOLDOWN_MS = Math.max(0, Number({{ flame_cooldown_seconds | default(5) }}) * 1000);
+        let FLAME_COOLDOWN_MS = Math.max(0, Number({{ flame_cooldown_seconds | default(5) }}) * 1000);
         const clientId = (window.crypto && crypto.randomUUID)
             ? crypto.randomUUID()
             : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -167,6 +166,16 @@
                 }
             }
         }
+
+        // Eine neue Sperrfrist beginnt mit der nächsten Reaktion.
+        document.addEventListener('settingschange', ({detail: {previous, values}}) => {
+            document.getElementById('reactionPanel').hidden = !values.flames_enabled;
+            FLAME_COOLDOWN_MS = values.flame_cooldown_seconds * 1000;
+            if (!values.flames_enabled || previous?.flame_cooldown_seconds !== values.flame_cooldown_seconds) {
+                flameCooldownUntil = 0;
+                updateFlameCooldownUI();
+            }
+        });
 
         function startFlameCooldown(durationMs = FLAME_COOLDOWN_MS) {
             if (durationMs <= 0) return;

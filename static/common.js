@@ -32,6 +32,7 @@ function subscribe(render) {
                 if (instance && instance !== message.instance) return location.reload();
                 instance = message.instance;
             }
+            if (message.settings) applySettings(message.settings, message.revision);
             if ("agenda" in message) document.getElementById("agenda").textContent = message.agenda;
             if ("timer" in message) syncClock(message.timer);
             if (!message.heartbeat) render(message);
@@ -102,4 +103,29 @@ function syncClock(timer) {
     }
     draw();
     tick = setInterval(draw, 200);
+}
+
+// --- Öffentliche Einstellungen nach Anmeldung, Änderungen und Neuverbindung ---
+let liveSettings;
+let settingsRevision = -1;
+function applySettings(values, revision) {
+    if (revision <= settingsRevision) return;
+    const previous = liveSettings;
+    liveSettings = values;
+    settingsRevision = revision;
+    const admin = document.getElementById('adminSection');
+    const heading = document.querySelector('h1');
+    heading.textContent = (admin ? 'Admin: ' : '') + values.title;
+    document.title = (admin ? 'Admin - ' : '') + values.title;
+
+    const agendaButton = document.getElementById('agendaButton');
+    if (agendaButton) agendaButton.hidden = !values.agenda_enabled;
+    const qr = document.getElementById('participantQr');
+    if (qr && previous?.participant_url !== values.participant_url) {
+        qr.hidden = !values.participant_url;
+        // Der Browser lädt nur das lokal erzeugte Bild, niemals die eingetragene Adresse.
+        if (values.participant_url) qr.src = '/participant.svg?v=' + revision;
+        else qr.removeAttribute('src');
+    }
+    document.dispatchEvent(new CustomEvent('settingschange', {detail: {previous, values}}));
 }

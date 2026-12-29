@@ -39,7 +39,7 @@
                     <button class="bg-blue-600 text-white px-4 py-2 rounded" onclick="action('next')">Nächste Meldung (Alt+N)</button>
                     <button class="border px-4 py-2 rounded" onclick="action('skip')">Ans Ende (Alt+S)</button>
                 </div>
-                {% if agenda_enabled %}<button class="border rounded p-2 mb-4" onclick="setAgenda()">Tagesordnungspunkt ändern</button>{% endif %}
+                <button hidden id="agendaButton" class="border rounded p-2 mb-4" onclick="setAgenda()">Tagesordnungspunkt ändern</button>
                 {# Zeitsteuerung für den aktiven Beitrag #}<div id="timerControls" hidden class="mb-4 text-center">
                     <button onclick="action('start')" class="border rounded p-2">Start</button>
                     <button onclick="action('pause')" class="border rounded p-2">Pause</button>
@@ -96,7 +96,7 @@
 
         // Tastenkürzel beim Schreiben und bei gedrückt gehaltener Taste ignorieren.
         document.addEventListener('keydown', event => {
-            if (!token || !event.altKey || event.repeat || event.target.matches('input')) return;
+            if (document.getElementById("settingsDialog")?.open || !token || !event.altKey || event.repeat || event.target.matches('input')) return;
             if (event.code === 'KeyN') action('next');
             if (event.code === 'KeyS') action('skip');
         });

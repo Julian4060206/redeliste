@@ -10,11 +10,11 @@
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 font-sans antialiased transition-colors duration-300 h-screen overflow-hidden flex flex-col">
     {# Verbindungsstatus, Redezeit und aktueller Tagesordnungspunkt #}<div role="status" id="live" class="text-sm text-center mb-2">Verbindung wird aufgebaut …</div>
     <div id="clock" class="text-center font-mono text-2xl mb-2"></div>
-    {# Teilnahmeadresse als lokal erzeugter QR-Code #}{% if qr_enabled %}<img src="/participant.svg" alt="QR-Code zur Teilnahme" width="160" class="mx-auto bg-white mb-4">{% endif %}
+    {# Teilnahmeadresse als lokal erzeugter QR-Code #}<img hidden id="participantQr" alt="QR-Code zur Teilnahme" width="160" class="mx-auto bg-white mb-4">
     <h2 id="agenda" class="text-xl font-semibold text-center mb-2"></h2>
 
     <div class="flex justify-between items-center border-b-2 border-blue-600 dark:border-blue-400 pb-2 mb-4 shrink-0 gap-2">
-        <h1 class="text-2xl font-bold truncate">Aktuelle Redeliste</h1>
+        <h1 class="text-2xl font-bold truncate">{{ title }}</h1>
         <div id="beamerFlameBadge" class="hidden shrink-0 items-center gap-1.5 bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border border-orange-300 dark:border-orange-700 px-3 py-1 rounded-full text-sm font-bold">
             <span>🔥</span>
             <span id="beamerFlameCount">0</span>
