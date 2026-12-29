@@ -157,3 +157,48 @@ with TestClient(main.app) as c:
         subprocess.run([sys.executable,"-c",script],cwd=tmp_path,check=True,
                        env={**os.environ,"PYTHONPATH":str(root)},timeout=10)
     assert list(tmp_path.iterdir()) == [tmp_path/"static"]
+
+
+def test_sessions(client):
+    """Prüft die Trennung der Rollen und die Zuordnung beider Meldungsarten."""
+    c = client
+    assert c.post("/api/session/user", headers={"X-Password":"wrong"}).status_code == 401
+    def login(role):
+        return c.post("/api/session/"+role,headers={"X-Password":role}).json()["token"]
+    user, admin_key = login("user"), login("admin")
+    assert user != login("user")
+    headers = {"X-Session":user}
+    auth = {"X-User-Token":user}
+    assert c.get("/api/session/admin", headers=headers).status_code == 401
+    assert c.post("/api/admin/action?action=clear",headers={"X-Admin-Token":user}).status_code == 401
+    assert c.post("/api/admin/action?action=ping",headers={"X-Admin-Token":admin_key}).is_success
+    assert c.post("/api/user/ping",headers={"X-User-Token":admin_key}).status_code == 401
+    for go in (False,True):
+        body = {"name":"Test","is_go":go}
+        assert c.post("/api/join",headers=auth,json=body).is_success
+        assert c.post("/api/join",headers=auth,json=body).status_code == 409
+    own = c.get("/api/session/user",headers=headers).json()["owned"]
+    assert len(own) == 2 and "name" not in own[0]
+    assert c.get("/api/session/user",headers={"X-Session":login("user")}).json()["owned"] == []
+    assert c.post("/api/toggle_topic",headers={**auth,"X-Owner-Token":own[0]["owner_token"]},
+                  json={"id":own[0]["id"]}).is_success
+    assert user not in str(snapshot(c))
+    admin(c,"clear")
+    assert not c.get("/api/session/user",headers=headers).json()["owned"]
+    c.delete("/api/session/user",headers=headers)
+    assert c.get("/api/session/user",headers=headers).status_code == 401
+    assert c.post("/api/user/ping",headers=auth).status_code == 401
+
+
+def test_session_expiry_restart(client):
+    """Prüft, dass abgelaufene Sitzungen und alte Token nach einem Neustart ungültig sind."""
+    def start():
+        return client.post("/api/session/admin",headers={"X-Password":"admin"}).json()["token"]
+    key = start()
+    main.room.sessions[key].expires = 0
+    assert client.get("/api/session/admin",headers={"X-Session":key}).status_code == 401
+    main.sessions.expire(main.room)
+    assert not main.room.sessions
+    key = start()
+    importlib.reload(main)
+    assert client.get("/api/session/admin",headers={"X-Session":key}).status_code == 401

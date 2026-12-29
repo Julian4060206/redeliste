@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import secrets
+import sessions
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -81,6 +82,7 @@ async def flame_decay_loop():
     while True:
         await asyncio.sleep(1)
         if time.monotonic() >= heartbeat:
+            sessions.expire(room)
             heartbeat = time.monotonic() + 6
             await manager.heartbeat(room.timer.sync(room.queue, config, time.monotonic()))
         # Die Sperrfrist kann länger sein als die Anzeige einer Flamme.
@@ -133,14 +135,49 @@ async def participant_qr():
 
 
 
-def require_user_token(x_user_token: Optional[str]):
-    if x_user_token != config.get("user_password", "user"):
-        raise HTTPException(status_code=401, detail="Falsches Passwort")
+# --- Anmeldung und Sitzungen ---
+def password_matches(role, credential):
+    """Prüft das Passwort für die angegebene Rolle."""
+    return bool(credential and role in ("admin", "user") and
+                credential == config.get(role + "_password", "user" if role == "user" else None))
 
 
-def require_admin_token(x_admin_token: Optional[str]):
-    if x_admin_token != config["admin_password"]:
-        raise HTTPException(status_code=401, detail="Falsches Passwort")
+def authorize(role, credential):
+    """Akzeptiert eine gültige Sitzung oder das bisherige Passwort im Rollen-Header."""
+    session = sessions.lookup(room, credential, role)
+    if not session and not password_matches(role, credential):
+        raise HTTPException(401, "Anmeldung erforderlich")
+    return session
+
+
+def require_user_token(x_user_token):
+    return authorize("user", x_user_token)
+
+
+def require_admin_token(x_admin_token):
+    return authorize("admin", x_admin_token)
+
+
+@app.post("/api/session/{role}")
+async def login(role: str, x_password: Optional[str] = Header(None)):
+    # Erstellt nach erfolgreicher Passwortprüfung eine zeitlich begrenzte Sitzung.
+    if not password_matches(role, x_password):
+        raise HTTPException(401, "Falsches Passwort")
+    return sessions.create(room, role)
+
+
+@app.get("/api/session/{role}")
+async def resume(role: str, x_session: Optional[str] = Header(None)):
+    # Liefert die offenen Meldungen der Sitzung, ohne deren Laufzeit zu verlängern.
+    return sessions.describe(room, x_session, role)
+
+
+@app.delete("/api/session/{role}")
+async def logout(role: str, x_session: Optional[str] = Header(None)):
+    # Widerruft beim Rollenwechsel nur die angegebene Sitzung.
+    if sessions.lookup(room, x_session, role):
+        room.sessions.pop(x_session, None)
+    return {"status": "ok"}
 
 
 # --- Seiten für Teilnahme, Leitung und Beamer ---
@@ -201,13 +238,19 @@ async def verify_user(x_user_token: Optional[str] = Header(None)):
 @app.post("/api/join")
 async def join_list(req: JoinRequest, x_user_token: Optional[str] = Header(None)):
     # Sortiert normale Meldungen nach Eingang und GO-Anträge mit Vorrang ein.
-    require_user_token(x_user_token)
+    session = require_user_token(x_user_token)
 
     if room.is_frozen and not req.is_go:
         raise HTTPException(status_code=403, detail="Die Liste ist gesperrt.")
 
     new_id = room.client_counter
-    owner_token = secrets.token_urlsafe(16)
+    if session:
+        owner_token = session.go if req.is_go else session.normal
+        # Je Sitzung darf eine normale Meldung und ein GO-Antrag offen sein.
+        if any(row.get("owner_token") == owner_token for row in room.queue):
+            raise HTTPException(409, "Bereits gemeldet")
+    else:
+        owner_token = secrets.token_urlsafe(16)
     new_entry = {
         "id": new_id,
         "name": req.name,
@@ -252,8 +295,8 @@ async def toggle_topic(
     x_admin_token: Optional[str] = Header(None),
 ):
     """Erlaubt dem Eigentümer des Eintrags oder dem Admin das Umschalten von 'on_topic'."""
-    is_admin = bool(x_admin_token and x_admin_token == config["admin_password"])
-    is_user = bool(x_user_token and x_user_token == config.get("user_password", "user"))
+    is_admin = sessions.lookup(room, x_admin_token, "admin") or password_matches("admin", x_admin_token)
+    is_user = sessions.lookup(room, x_user_token, "user") or password_matches("user", x_user_token)
 
     if not is_admin and not is_user:
         raise HTTPException(status_code=401, detail="Nicht autorisiert")
@@ -288,7 +331,9 @@ async def trigger_flame(
     if not config.get("flames_enabled", True):
         raise HTTPException(403)
     now = time.monotonic()
-    client_key = (x_client_id or "anonymous").strip() or "anonymous"
+    session = sessions.lookup(room, x_user_token, "user")
+    # Nach dem Neuladen gilt für dieselbe Sitzung weiterhin die bisherige Sperrfrist.
+    client_key = session.client if session else (x_client_id or "anonymous").strip() or "anonymous"
 
     last_ts = room.last_flame_by_client.get(client_key)
     if FLAME_COOLDOWN_SECONDS > 0 and last_ts is not None and (now - last_ts) < FLAME_COOLDOWN_SECONDS:

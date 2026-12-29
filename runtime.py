@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 @dataclass
 class AppState:
     """Hält die Daten einer Veranstaltung ausschließlich im Arbeitsspeicher des Prozesses."""
+    sessions: dict = field(default_factory=dict)
     agenda: str = ""
     timer: "Timer" = field(default_factory=lambda: Timer())
     queue: list = field(default_factory=list)
