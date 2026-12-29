@@ -1,0 +1,2 @@
+/* --- Grundstile, Komponenten und Hilfsklassen für alle drei Ansichten --- */
+@tailwind base; @tailwind components; @tailwind utilities;

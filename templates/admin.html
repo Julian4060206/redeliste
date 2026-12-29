@@ -4,16 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin - {{ title }}</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
-    <script>tailwind.config = { darkMode: 'media' }</script>
+    {# Lokal erzeugte Stile für alle Ansichten #}<link rel="stylesheet" href="/static/style.css">
+    <script src="/static/Sortable.min.js"></script>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 font-sans max-w-lg mx-auto transition-colors duration-300 flex flex-col min-h-screen">
     
     <main class="flex-grow">
         <h1 class="text-2xl font-bold text-center mb-6 text-red-600 dark:text-red-400">Admin: {{ title }}</h1>
 
-        <div id="loginSection" class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-md mb-6 transition-colors">
+        {# Anmeldung oder Prüfung der vorhandenen Sitzung #}<div id="loginSection" class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-md mb-6 transition-colors">
             <input type="password" id="pwInput" placeholder="Admin Passwort" 
                    onkeydown="if(event.key === 'Enter') login()" 
                    class="border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white p-2 rounded w-full mb-2 outline-none focus:ring focus:ring-red-200">
@@ -88,6 +87,7 @@
             }
         }
 
+        // --- Änderungen vom Server übernehmen ---
         function connect() {
             const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${protocol}//${location.host}/ws`);  ws.onmessage = (event) => { const data = JSON.parse(event.data); renderAdminList(data.list); updateFreezeUI(data.is_frozen); };  ws.onclose = () => setTimeout(connect, 2000); }  function updateFreezeUI(isFrozen) { const btn = document.getElementById('freezeBtn'); if (isFrozen) { btn.innerHTML = '🔓 Liste entsperren'; btn.className = 'w-full bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300 px-4 py-2 rounded shadow hover:bg-green-200 transition-colors border border-green-300 dark:border-green-700'; } else { btn.innerHTML = '🔒 Liste sperren (Freeze)'; btn.className = 'w-full bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300 px-4 py-2 rounded shadow hover:bg-orange-200 transition-colors border border-orange-300 dark:border-orange-700'; } }  async function action(type, id = null) { const nameInput = document.getElementById('addName'); const name = type === 'add' ? nameInput.value.trim() : null;  if (type === 'add' && !name) return;  let url = `/api/admin/action?action=${type}`;
@@ -110,6 +110,7 @@
             action('clear');
         }
 
+        // Bei einem Fehler nur zurücksetzen, wenn inzwischen kein neuer Listenstand vorliegt.
         async function saveOrder() {
             const order = Array.from(document.getElementById('adminList').children).map(li => parseInt(li.dataset.id));
             await fetch(`/api/admin/action?action=reorder`, {
@@ -118,6 +119,7 @@
             });
         }
 
+        // --- Bestätigte Reihenfolge und Bedienelemente der Leitung ---
         function renderAdminList(list) {
             const container = document.getElementById('adminList');
             
@@ -158,6 +160,7 @@
             });
         }
         
+        // --- Beameransicht in einem eigenen Fenster öffnen ---
         async function openBeamerAlwaysOnTop() {
             if ('documentPictureInPicture' in window) {
                 try {
