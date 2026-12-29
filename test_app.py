@@ -358,3 +358,18 @@ def test_required_config(tmp_path,monkeypatch):
         assert "test-intern" not in str(exc.value)
     path.write_text('{"admin_password":"test-intern","title":"Änderung"}',encoding="utf-8-sig")
     assert main.load_config()["title"] == "Änderung"
+
+
+@pytest.mark.parametrize("secret", ["ÄÖüß", "Prüfung 🗳 漢", "  Leerzeichen  ", "A&%+#:=!$"])
+def test_utf8_login(client, secret):
+    """Die Anmeldung muss das vollständige Passwort unverändert vergleichen."""
+    for role in ("admin","user"):
+        main.config[role+"_password"] = secret
+        url = "/api/session/"+role
+        response = client.post(url,json={"password":secret})
+        assert response.is_success and secret not in response.text
+        assert client.post(url,json={"password":secret[:-1]}).status_code == 401
+        for invalid in ({"password":[secret]}, {"password":secret,"extra":0}):
+            failure = client.post(url,json=invalid)
+            assert failure.status_code == 400 and secret not in failure.text
+        assert client.post(url,headers={"X-Password":"x"},json={"password":secret}).status_code == 400

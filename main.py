@@ -183,8 +183,19 @@ def require_admin_token(x_admin_token):
 
 
 @app.post("/api/session/{role}")
-async def login(role: str, x_password: Optional[str] = Header(None)):
+async def login(role: str, request: Request, x_password: Optional[str] = Header(None)):
     # Erstellt nach erfolgreicher Passwortprüfung eine zeitlich begrenzte Sitzung.
+    # Browser kürzen Leerzeichen in Headern und unterstützen dort nicht alle Zeichen.
+    # Alte Clients dürfen weiterhin den bisherigen Header ohne JSON-Body verwenden.
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() == "application/json":
+        try:
+            data = await request.json()
+        except (ValueError, RecursionError):
+            raise HTTPException(400, "Ungültige Anmeldeanfrage") from None
+        if (x_password is not None or not isinstance(data, dict) or set(data) != {"password"}
+                or not isinstance(data["password"], str)):
+            raise HTTPException(400, "Ungültige Anmeldeanfrage")
+        x_password = data["password"]
     if not password_matches(role, x_password):
         raise HTTPException(401, "Falsches Passwort")
     return sessions.create(room, role)

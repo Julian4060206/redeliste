@@ -15,9 +15,9 @@ function initSession(role, section, accepted) {
         try { sessionStorage.removeItem(storageKey); } catch {}
     }
 
-    function request(method, target, headers) {
+    function request(method, target, headers, body) {
         return fetch('/api/session/' + target, {
-            method, headers, cache: 'no-store', signal: AbortSignal.timeout(8000)
+            method, headers, body, cache: 'no-store', signal: AbortSignal.timeout(8000)
         });
     }
 
@@ -41,10 +41,19 @@ function initSession(role, section, accepted) {
         try {
             const res = saved
                 ? await request('GET', role, {'X-Session': saved})
-                : await request('POST', role, {'X-Password': secret});
+                : await request('POST', role, {'Content-Type': 'application/json'},
+                    JSON.stringify({password: secret}));
             if (res.status === 401) {
-                forget();
-                status.textContent = saved ? 'Sitzung beendet. Bitte neu anmelden.' : 'Falsches Passwort!';
+                // Eine vorgeschaltete Zugriffssperre kann ebenfalls HTTP 401 zurückgeben.
+                const detail = (await res.json().catch(() => null))?.detail;
+                if (saved && detail === 'Sitzung ungültig') {
+                    forget();
+                    status.textContent = 'Sitzung beendet. Bitte neu anmelden.';
+                } else if (!saved && detail === 'Falsches Passwort') {
+                    status.textContent = 'Falsches Passwort!';
+                } else {
+                    status.textContent = 'Zugriff verweigert. Server und Proxy prüfen.';
+                }
                 return;
             }
             if (!res.ok) throw new Error();
