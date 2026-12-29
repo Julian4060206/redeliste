@@ -1,0 +1,19 @@
+# Datenschutz und Sitzungen
+
+Pro Veranstaltung genau ein Prozess mit einem Worker. Liste, Namen, Reaktionen, Agenda, Timer, Sitzungen und Besitzzuordnung bleiben im RAM des Servers. Keine Datenbank, Historie, Wiederherstellung oder Undo. Der Prozessneustart löscht alle Sitzungen und Veranstaltungsdaten.
+
+## Browser
+
+Die Anwendung schreibt ausschließlich den Schlüssel `redeliste.session` mit Rolle und zufälligem Bearer-Token in `sessionStorage`. Keine Passwörter, Namen, Meldungs-IDs, Besitz-Tokens, Reaktionen oder Listendaten im Web Storage. Kein localStorage und keine Authentifizierungs-Cookies. Die Oberfläche löscht alte Sitzungsschlüssel bei der Initialisierung. Beim Versionswechsel alte Tabs schließen und Website-Daten löschen.
+
+Die Browser-Sitzung kann bei Tabduplikaten, Fensteröffnung oder Sitzungswiederherstellung kopiert werden. Der Browser kann die Speicherung intern auf Datenträger auslagern. Wer den Token erhält, kann bis zum Ablauf in dieser Rolle handeln. Nur vertrauenswürdige Inhalte unter derselben Origin betreiben. Auf gemeinsam genutzten Geräten ein privates Browserfenster verwenden und anschließend alle privaten Fenster schließen. Das bloße Schließen eines Tabs widerruft keine Serversitzung.
+
+## Gültigkeit und Widerruf
+
+Die Anmeldung über POST /api/session/{role} prüft das Passwort und erzeugt einen rollengebundenen Token aus 32 Zufallsbytes. Der Server akzeptiert maximal 10.000 gleichzeitige Sitzungen. Acht Stunden nach Anmeldung endet die Gültigkeit ohne automatische Verlängerung. GET prüft den Token und liefert die noch vorhandenen eigenen Einträge als ID, GO-Flag und Besitz-Token. Der Client prüft bei Reload erneut. Keine Wiederholung von Schreibaktionen. Die Cooldown-Zuordnung bleibt in derselben Sitzung erhalten.
+
+Beim Wechsel zwischen Teilnahme und Moderation im selben Tab entfernt die Oberfläche den lokalen Token und versucht den serverseitigen Widerruf per DELETE. Ohne Verbindung kann der Token bis zum Ablauf gültig bleiben. Ein abgewiesener Token wird verworfen. Bereits eingetragene Meldungen bleiben bis zur Entfernung in der Liste. Eine neue Sitzung übernimmt sie nicht. Der Widerruf betrifft nur den vorgelegten Token. Bestehende API-Clients können die bisherigen Passwort-Header weiterhin verwenden.
+
+## Betriebsgrenzen
+
+Die Liste und /ws sind öffentlich im erreichbaren Netz. Nur in einem vertrauenswürdigen Netz betreiben. TLS verwenden. Die Passwörter schützen Aktionen. Keine Proxy-Zugriffsprotokolle, Traces, Aufzeichnungen, Swap, Prozessabbilder oder Browser-Sitzungswiederherstellung aktivieren. Docker Compose verwirft Containerlogs. Caddy speichert TLS-Material. Die alte API akzeptiert weiterhin new_name in der URL, die Oberfläche nutzt den Body. Bei direktem Start --no-access-log --log-level warning verwenden.

@@ -1,327 +1,485 @@
 # Redeliste
 
-English version below.
+[Deutsch](#funktionen) · [English](#speakers-list) · [Datenschutz](PRIVACY.md) · [Änderungen](CHANGELOG.md)
 
-Eine leichtgewichtige Echtzeit-Webanwendung zur Verwaltung von Wortmeldungen bei Versammlungen, Konferenzen oder Meetings. Das Backend basiert auf Python (FastAPI) und WebSockets, das Frontend ist pures HTML/JS mit TailwindCSS.
+Redeliste verwaltet Wortmeldungen bei Versammlungen, Konferenzen und Sitzungen. FastAPI liefert die Jinja2-Seiten aus. Vanilla JavaScript synchronisiert die Ansichten über WebSockets. Tailwind CSS und SortableJS liegen lokal bei. Nach dem Build funktioniert die Anwendung im lokalen Netz ohne CDN.
 
----
+**Pro Liste genau ein Prozess mit einem Worker.** Neustart, Absturz und Containerwechsel löschen den gesamten Veranstaltungszustand. Plane Updates zwischen den Sitzungen.
 
 ## Funktionen
 
-- **Echtzeit-Synchronisation:** Alle Clients aktualisieren sich über WebSockets sofort (kein Polling).
-- **Zwei-Stufen-Passwortschutz:** Separate Passwörter für die Versammlungsleitung (Admin) und die regulären Teilnehmer (User).
-- **GO-Anträge:** Geschäftsordnungsanträge werden priorisiert behandelt, schieben sich automatisch vor und sind auch bei gesperrter Liste möglich.
-- **Zum aktuellen Thema:** Teilnehmer können ihre eigene Wortmeldung unabhängig vom Redebeitrag als „Zum aktuellen Thema“ markieren und den Marker wieder entfernen; die Versammlungsleitung kann dies im Admin-Bereich ebenfalls umschalten.
-- **Flammen-Reaktionen & 60s-Counter:** Teilnehmer können Flammen (`🔥`) senden; ein Zähler zeigt die Flammen der letzten 60 Sekunden inklusive konfigurierbarem Cooldown pro Client.
-- **Beamer-Ansicht (`/beamer`):** Minimalistische Live-Ansicht für Beamer oder Zusatzbildschirme inklusive aktivem Sprecher, „Zum Thema“-Badge und 60s-Flammenzähler.
-- **Drag & Drop:** Die Reihenfolge der Redner kann im Admin-Bereich per Maus oder Touch umsortiert werden.
-- **Freeze-Funktion:** Die Liste kann für reguläre Neuanmeldungen serverseitig gesperrt werden.
-- **Aktiver Sprecher:** Aufgerufene Personen werden bei allen Teilnehmern visuell hervorgehoben.
-- **Dark Mode:** Das UI passt sich automatisch an die Systemeinstellungen der Nutzer an.
+| Ansicht | Bedienung |
+|---|---|
+| Teilnahme `/` | Mit dem Teilnehmerpasswort anmelden, Namen eingeben und eine normale Meldung oder einen Geschäftsordnungsantrag (GO) abgeben. Beide lassen sich einzeln zurückziehen. |
+| Versammlungsleitung `/admin` | Mit eigenem Passwort anmelden, Personen hinzufügen, umbenennen, aufrufen oder entfernen. Am Griff ☰ per Maus oder Touch sortieren. Die gesamte Liste lässt sich nach Bestätigung leeren. |
+| Projektion `/beamer` | Die Liste mit aktivem Beitrag, GO, Themenmarkierung, Flammenzähler und optionalem QR-Code auf einem zweiten Bildschirm zeigen. Das Popup lässt sich auch aus der Oberfläche öffnen. |
 
----
+- **Reihenfolge und Freeze.** Normale Meldungen stehen in Eingangsreihenfolge. GO wird vor wartenden normalen Beiträgen eingeordnet, hinter dem aktiven Beitrag und bereits vorn stehenden GO-Anträgen. Freeze sperrt neue reguläre Teilnehmermeldungen. GO bleibt möglich.
+- **Zum aktuellen Thema.** Die meldende Person kann den Themenbezug beim Eintragen wählen und später für den eigenen Eintrag ändern. Die Leitung kann ihn für jeden Beitrag umschalten. Das Merkmal ändert die Reihenfolge nicht.
+- **Aufrufen und Weitergehen.** Ein einzelner Aufruf hebt die Person überall hervor. Alt+N beendet den aktiven Beitrag und ruft die erste wartende Person auf. Ohne aktiven Beitrag beginnt es mit der ersten Person. Alt+S verschiebt den aktiven oder ersten Beitrag ans Ende und aktiviert die neue Spitze. Die Kürzel gelten in der Moderation außerhalb von Eingabefeldern.
+- **Redezeit.** Nach dem Aufruf startet die Leitung die Uhr manuell. Pause hält sie an, Start setzt sie fort, Reset lädt die ursprüngliche Dauer und +30 s verlängert sie. GO hat eine eigene Dauer. Orange warnt, Rot zeigt Überzeit. Es erfolgt kein automatischer Wechsel. Der Server führt die Uhr monoton im RAM und synchronisiert die Anzeigen regelmäßig.
+- **Agenda.** Optional setzt die Leitung einen aktuellen Tagesordnungspunkt mit maximal 160 Zeichen. Alle Ansichten zeigen ihn. Ein leerer Titel oder das Leeren der Liste entfernt ihn. Es gibt keine Historie.
+- **Flammen.** 🔥 zählt die Reaktionen der letzten 60 Sekunden. Die Sperrfrist pro Client gilt unabhängig davon, auch über 60 Sekunden hinaus. Die Client-ID ist flüchtig und keine verlässliche Personenidentifikation.
+- **Live-Anzeige.** Alle Ansichten folgen dem Systemfarbschema. Bei Verbindungsverlust wird die Anzeige als veraltet markiert. Der Client verbindet sich mit zunehmendem Abstand erneut und erhält einen vollständigen Stand. Reaktionen werden separat übertragen. Bei unbestätigten Änderungen erst nach „Live“ den Stand prüfen. Es gibt keine automatische Wiederholung.
 
-## Installation & Start
+## Datenschutz und Betrieb
 
-Das Projekt bietet drei fertige Docker-Setups, je nach Einsatzzweck. Voraussetzung ist ein installiertes Docker und Docker Compose.
+Wortmeldungen, Reaktionen, Timer und Agenda bleiben im RAM. Keine Datenbank, kein Tracking, kein Undo und keine Wiederherstellung. Die Anwendung legt keine Meldungen, Namen oder Passwörter im Browser-Speicher ab.
 
-### Option A: Lokal oder VPN (Standard)
-Der schnelle Weg für Tests, das eigene Heimnetzwerk oder VPNs (wie Tailscale). Die App lauscht unverschlüsselt auf Port 5005.
+### Anmeldung im selben Tab
 
-1. Repository klonen:
-   `git clone https://github.com/Julian4060206/redeliste.git && cd redeliste`
-2. Konfiguration anlegen/anpassen:
-   Erstelle oder bearbeite die Datei `config.json` und setze Titel, Passwörter sowie optional den Flammen-Cooldown in Sekunden (Standard: `5`, `0` deaktiviert den Cooldown):
-   ```json
-   {
-       "title": "Meine Redeliste",
-       "admin_password": "dein_sicheres_admin_passwort",
-       "user_password": "dein_sicheres_user_passwort",
-       "flame_cooldown_seconds": 5
-   }
-   ```
-3. Container starten:
-   `docker compose up -d --build`
-4. Die App ist nun unter `http://localhost:5005` erreichbar. Der Admin-Bereich liegt unter `/admin`, die Beamer-Ansicht unter `/beamer`.
+Nach F5 oder mobilem Neuladen prüft die App den zufälligen Sitzungstoken beim Server. Teilnahme und Leitung bleiben bis zu acht Stunden ab Anmeldung eingeloggt. Die eigenen noch offenen Meldungen (normal und GO) werden der Teilnahme wieder zugeordnet. Die App sendet keine Meldung erneut. Ein unabhängiger neuer Tab erfordert eine Anmeldung.
 
----
+Nur Rolle und Token liegen in `sessionStorage`. Browser können diesen Speicher beim Duplizieren oder Wiederherstellen von Tabs kopieren. Auf gemeinsam genutzten Geräten ein privates Browserfenster verwenden und anschließend alle privaten Fenster schließen. Der Wechsel zwischen Teilnahme und Leitung im selben Tab, Ablauf und Serverneustart beenden die Zuordnung. Bei gesperrtem Sitzungsspeicher ist nach dem Neuladen eine Anmeldung nötig. Vor einem Rollenwechsel offene Meldungen bei Bedarf zurückziehen. Die Leitung kann zurückgebliebene Meldungen entfernen. Beim Umstieg von alten Versionen Tabs schließen und Website-Daten löschen.
 
-### Option B: Produktiv-Server (Webserver mit eigener Domain)
-Das Setup für echte Webserver. Es nutzt Caddy als Reverse Proxy, um WebSockets sauber weiterzuleiten und vollautomatisch ein kostenloses SSL-Zertifikat (HTTPS) von Let's Encrypt zu beziehen.
+**Wer den Server erreicht, kann die Liste über `/beamer` und `/ws` lesen.** Passwörter schützen Aktionen. Die kompatible Schnittstelle `/api/leave` akzeptiert Teilnehmerpasswort und ID. Begrenze den Zugang auf eine vertrauenswürdige Gruppe, etwa über VPN und Firewall. HTTPS verschlüsselt den Transport. Verwende keine Zugriffsprotokolle, Traces, Speicherabbilder, Auslagerungsdateien oder Browser-Sitzungswiederherstellung. Die Compose-Dateien verwerfen Containerlogs. Caddy speichert Zertifikatsdaten. Konfiguration und Passwörter liegen als Dateien vor. Weitere Grenzen stehen in [PRIVACY.md](PRIVACY.md).
 
-1. Repository klonen:
-   `git clone https://github.com/Julian4060206/redeliste.git && cd redeliste`
-2. Umgebungsvariablen vorbereiten:
-   `cp .env.example .env`
-   Öffne die `.env` und trage deine Zieldomain ein (z.B. `DOMAIN=redeliste.mein-verein.de`).
-   Wichtig: Der DNS-A-Record der Domain muss zwingend auf die Server-IP zeigen, bevor der Container gestartet wird, da sonst die SSL-Ausstellung fehlschlägt.
-3. Konfiguration anpassen:
-   Setze Titel, Passwörter und `flame_cooldown_seconds` in der `config.json` (siehe Option A).
-4. Produktiv-Setup starten:
-   `docker compose -f docker-compose.prod.yml up -d --build`
-5. Die App ist nun verschlüsselt unter `https://deine-domain.de` erreichbar.
+## Installation und Start
 
----
+Die Befehle verwenden eine POSIX-Shell, Docker mit Compose v2 und für das Bundle Git. Nutze den lokalen Stand `redeliste-de`. Entpacke das ZIP und öffne den Projektordner oder klone das Bundle aus dessen Verzeichnis.
 
-### Option C: Beliebig viele Instanzen auf einem Server (Multi-Setup)
-Das ideale Setup, wenn du die Redeliste für verschiedene Gruppen (z. B. mehrere Gremien, Ausschüsse oder Events) parallel auf demselben Server betreiben möchtest. Ein zentraler Caddy-Proxy leitet den Traffic anhand von Subdomains an die richtigen Container weiter und sorgt vollautomatisch für HTTPS. Du kannst dieses Setup auf beliebig viele Instanzen erweitern.
+```sh
+git clone -b redeliste-de redeliste-de.bundle redeliste
+cd redeliste
+docker compose version
+```
 
-1. Zentrales Verzeichnis anlegen:
-   `mkdir -p /opt/redeliste_master && cd /opt/redeliste_master`
-2. Konfigurationsdateien vorbereiten:
-   Lade die `config.example.json` aus dem Repository herunter und benenne sie für jede deiner Gruppen lokal um. Wiederhole diesen Schritt für jede weitere Gruppe, die du benötigst:
-   ```bash
-   curl -o config_gruppe1.json [https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json](https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json)
-   curl -o config_gruppe2.json [https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json](https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json)
-   curl -o config_gruppe3.json [https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json](https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json)
-   ```
-   Passe anschließend Titel, Passwörter und optional `flame_cooldown_seconds` in den jeweiligen Dateien an.
-3. `docker-compose.yml` erstellen:
-   Lege die Datei an. Die App wird hierbei direkt aus dem GitHub-Repository gebaut und deine lokalen Konfigurationsdateien werden im Container als `config.json` eingebunden. Füge für jede weitere Gruppe einfach einen neuen Block hinzu:
+Für A und B im Projektordner eine Konfiguration anlegen. Vorhandene Dateien bleiben erhalten.
 
-   ```yaml
-   version: '3.8'
-   services:
-     gruppe1:
-       build: [https://github.com/Julian4060206/redeliste.git#main](https://github.com/Julian4060206/redeliste.git#main)
-       container_name: redeliste_gruppe1
-       restart: unless-stopped
-       volumes:
-         - ./config_gruppe1.json:/app/config.json
+```sh
+test -f config.json || cp config.example.json config.json
+```
 
-     gruppe2:
-       build: [https://github.com/Julian4060206/redeliste.git#main](https://github.com/Julian4060206/redeliste.git#main)
-       container_name: redeliste_gruppe2
-       restart: unless-stopped
-       volumes:
-         - ./config_gruppe2.json:/app/config.json
+Bearbeite `config.json` vor dem Start. Ersetze beide Platzhalter durch unterschiedliche starke Passwörter aus druckbaren ASCII-Zeichen für die HTTP-Header. Schütze die Datei vor fremdem Zugriff und halte sie aus Git heraus. Ohne Datei nutzt der direkte Python-Start die unsicheren Testwerte `admin` und `user`. Docker benötigt die Datei vor dem Einbinden.
 
-     gruppe3:
-       build: [https://github.com/Julian4060206/redeliste.git#main](https://github.com/Julian4060206/redeliste.git#main)
-       container_name: redeliste_gruppe3
-       restart: unless-stopped
-       volumes:
-         - ./config_gruppe3.json:/app/config.json
+```json
+{
+    "title": "Meine Redeliste",
+    "admin_password": "dein_sicheres_admin_passwort",
+    "user_password": "dein_sicheres_user_passwort",
+    "flame_cooldown_seconds": 5,
+    "timer_enabled": true,
+    "speech_seconds": 180,
+    "go_seconds": 60,
+    "warning_seconds": 15,
+    "participant_url": "",
+    "agenda_enabled": false,
+    "flames_enabled": true
+}
+```
 
-     caddy_proxy:
-       image: caddy:2-alpine
-       container_name: redeliste_proxy
-       restart: unless-stopped
-       ports:
-         - "80:80"
-         - "443:443"
-       volumes:
-         - ./Caddyfile:/etc/caddy/Caddyfile
-         - caddy_data:/data
-         - caddy_config:/config
+| Feld | Bedeutung |
+|---|---|
+| `title` | Titel der Teilnahme- und Moderationsseite |
+| `admin_password` / `user_password` | Passwörter für Leitung und Teilnahme |
+| `flame_cooldown_seconds` | 5 Sekunden pro Client, 0 schaltet die Sperre aus |
+| `flames_enabled` | Standardmäßig aktiv, `false` deaktiviert das Senden |
+| `timer_enabled` | Standardmäßig aktiv, `false` blendet die Redezeit aus |
+| `speech_seconds` / `go_seconds` | Positive Zahlen, regulär 180 und für GO 60 Sekunden |
+| `warning_seconds` | Warnung ab 15 verbleibenden Sekunden |
+| `participant_url` | Leer deaktiviert den QR-Code. Vollständige erreichbare Adresse wie `https://liste.example.org/` ohne Passwörter oder Tokens eintragen. Der Server erzeugt das SVG lokal. |
+| `agenda_enabled` | Standardmäßig aus, `true` erlaubt den aktuellen Tagesordnungspunkt |
 
-   volumes:
-     caddy_data:
-     caddy_config:
-   ```
-4. `Caddyfile` erstellen:
-   Erstelle die Datei, um deine Subdomains den jeweiligen Containern zuzuordnen. Wichtig: Die DNS-A-Records aller Subdomains müssen vor dem Start auf die Server-IP zeigen, damit die HTTPS-Zertifikate ausgestellt werden können.
+Die neuen Felder sind optional. Verwende JSON-Zahlen und boolesche Werte ohne Anführungszeichen. `python3 -m json.tool config.json >/dev/null` prüft die Syntax. Änderungen greifen beim nächsten Prozessstart.
 
-   ```caddyfile
-   gruppe1.deine-domain.de {
-       reverse_proxy redeliste_gruppe1:5005
-   }
+### Option A – Lokal oder im VPN
 
-   gruppe2.deine-domain.de {
-       reverse_proxy redeliste_gruppe2:5005
-   }
+1. Konfiguration wie oben vorbereiten. Port 5005 muss frei sein. Die mitgelieferte `docker-compose.yml` veröffentlicht ihn auf allen Host-Schnittstellen. Vorher den Zugriff per Firewall einschränken. Für reinen Einzelplatzbetrieb die Portangabe lokal auf `"127.0.0.1:5005:5005"` ändern.
+2. Im Projektordner prüfen, bauen und starten.
 
-   gruppe3.deine-domain.de {
-       reverse_proxy redeliste_gruppe3:5005
-   }
-   ```
-5. Multi-Setup starten:
-   `docker compose up -d --build`
-   Die Instanzen sind nun sicher und verschlüsselt unter ihren jeweiligen Subdomains erreichbar.
+```sh
+docker compose config -q
+docker compose up -d --build
+docker compose ps
+```
 
----
+3. [Teilnahme](http://localhost:5005/), [Leitung](http://localhost:5005/admin) und [Beamer](http://localhost:5005/beamer) öffnen. Andere Geräte verwenden statt `localhost` die erreichbare VPN-Adresse des Servers. HTTP nur auf Loopback oder im verschlüsselten Tunnel verwenden.
+4. Mit einer Testmeldung alle Ansichten prüfen. Zum Beenden `docker compose down` ausführen. Für Offline-Termine vorher Images bauen und lokal mit `docker compose up -d --no-build --pull never` starten.
+
+### Option B – Produktiv mit eigener Domain und Caddy
+
+1. DNS für die eigene Domain auf den Server richten. A und gegebenenfalls AAAA prüfen. Ports 80 und 443 für Caddy bereitstellen und die Zertifikatsprüfung ermöglichen. Öffentliche Zertifikate brauchen Netz. Zugriff auf die Anwendung zusätzlich beschränken.
+2. In der vorhandenen versteckten Datei `.env` den Platzhalter durch etwa `DOMAIN=liste.example.org` ersetzen, ohne Protokoll oder Pfad. Es gibt keine `.env.example`. Fehlt die Datei nach dem Entpacken, lege sie mit dieser Zeile an. Git verfolgt die mitgelieferte `.env`. Dort keine Geheimnisse ablegen.
+3. `config.json` wie oben vorbereiten. Für den QR-Code gegebenenfalls die HTTPS-Adresse eintragen. Die Produktionsdatei bindet nur Caddy nach außen. Das mitgelieferte `Caddyfile` leitet HTTP und WebSockets intern an `redeliste:5005` weiter.
+
+```sh
+docker compose -f docker-compose.prod.yml config -q
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps
+```
+
+4. Unter `https://liste.example.org/` sowie `/admin` und `/beamer` Zertifikat, „Live“ und eine Testmeldung prüfen. Bei Problemen zuerst DNS, Firewall, Portbelegung und `docker compose -f docker-compose.prod.yml ps` prüfen. Mit `docker compose -f docker-compose.prod.yml down` stoppen. Ohne `-v` bleiben die Caddy-Volumes erhalten.
+
+### Option C – Mehrere unabhängige Listen auf einem Server
+
+Ein Caddy belegt die Ports 80 und 443. Verwende diese Variante statt B auf denselben Ports. Jede Gruppe hat eine eigene Subdomain, Konfiguration und einen eigenen Prozess. Die Gruppen teilen keine Warteschlange. Richte DNS wie bei B für beide Namen ein.
+
+1. Lege die Dateien außerhalb des Build-Kontexts an. Passe in beiden Dateien Titel, Passwörter und gegebenenfalls die jeweilige Teilnahmeadresse an.
+
+```sh
+mkdir -p ../groups
+for group in a b; do
+  file="../groups/config-$group.json"
+  test -f "$file" || cp config.example.json "$file"
+done
+```
+
+2. Speichere im Projektordner `compose.multi.yaml`. Die Pfade beziehen sich auf diesen Ordner.
+
+```yaml
+services:
+  group-a:
+    build: .
+    restart: unless-stopped
+    logging: {driver: "none"}
+    volumes:
+      - ../groups/config-a.json:/app/config.json:ro
+  group-b:
+    build: .
+    restart: unless-stopped
+    logging: {driver: "none"}
+    volumes:
+      - ../groups/config-b.json:/app/config.json:ro
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: {driver: "none"}
+    depends_on: [group-a, group-b]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.multi:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+```
+
+3. Speichere daneben `Caddyfile.multi` und ersetze beide Beispieldomains. Die Dienstnamen müssen mit der YAML-Datei übereinstimmen.
+
+```caddyfile
+a.example.org {
+	reverse_proxy group-a:5005
+}
+
+b.example.org {
+	reverse_proxy group-b:5005
+}
+```
+
+4. Prüfe beide Dateien und starte das Projekt.
+
+```sh
+docker compose -f compose.multi.yaml config -q
+docker compose -f compose.multi.yaml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+docker compose -f compose.multi.yaml up -d --build
+docker compose -f compose.multi.yaml ps
+```
+
+5. Unter beiden Domains alle drei Ansichten öffnen. Eine Meldung in Gruppe A darf nicht in B erscheinen. Für weitere Gruppen je eine Konfiguration, einen Dienst mit eindeutigem Namen, einen Eintrag in `depends_on` und einen Domainblock ergänzen. Mit `docker compose -f compose.multi.yaml down` stoppen.
 
 ## Bestehende Instanzen aktualisieren
 
-Nach Änderungen am Code auf GitHub (oder lokal am Repository) müssen die Container-Images neu gebaut und die Dienste neu gestartet werden. Deine eingebundenen `config*.json`-Dateien bleiben dabei unverändert erhalten.
+**Jeder ersetzte Prozess verliert die laufende Sitzung.** Vorher die Sitzung abschließen. Nur die geschützten Konfigurationsdateien, Domain- und Proxy-Einstellungen sichern. Prüfe [CHANGELOG.md](CHANGELOG.md) und vergleiche die Felder mit `config.example.json`. Bestehende Passwörter beibehalten, solange kein Wechsel erforderlich ist.
 
-1. In das Installationsverzeichnis wechseln (z. B. `/opt/redeliste_master`):
-   ```bash
-   cd /opt/redeliste_master
-   ```
-   *(Bei lokal geklontem Repository unter Option A/B zuvor `git pull` ausführen).*
-2. Images ohne Build-Cache neu bauen und Container neu starten:
-   ```bash
-   docker compose build --no-cache
-   docker compose up -d
-   ```
-   *(Für Option B entsprechend `docker compose -f docker-compose.prod.yml build --no-cache && docker compose -f docker-compose.prod.yml up -d` verwenden).*
-3. Optional veraltete Docker-Images bereinigen:
-   ```bash
-   docker image prune -f
-   ```
+- **Erstübernahme aus einer abweichenden Historie.** Das Bundle wie oben in einen neuen Ordner klonen. Die eigene Konfiguration separat übernehmen. Bei einer abweichenden Historie die Branches getrennt lassen.
+- **Bundle mit gemeinsamer Historie.** Im sauberen Checkout den Verlauf prüfen und nur bei passendem Stand vorwärts aktualisieren. Bei lokalen Änderungen, etwa an `.env`, diese zuerst separat sichern und abgleichen. Keine abweichenden Änderungen überschreiben.
+
+```sh
+git status --short
+git bundle verify ../redeliste-de.bundle
+git fetch ../redeliste-de.bundle redeliste-de
+git log --oneline HEAD..FETCH_HEAD
+git merge --ff-only FETCH_HEAD
+```
+
+- **ZIP.** In einen neuen Ordner entpacken, Konfiguration und lokale Anpassungen prüfen und übernehmen. Bei einem Ordnerwechsel den bisherigen Compose-Projektnamen beibehalten, damit Caddy seine Volumes wiederfindet.
+- **Bei Anwendungsänderungen** genau eine Datei auswählen. Setze `file=docker-compose.yml` für A, `file=docker-compose.prod.yml` für B oder `file=compose.multi.yaml` für C. Für einen Online-Neubau im selben Terminal ausführen.
+
+```sh
+docker compose -f "$file" config -q
+docker compose -f "$file" build --pull
+docker compose -f "$file" up -d --force-recreate
+docker compose -f "$file" ps
+```
+
+Bei einem reinen Konfigurationswechsel genügt nach der Prüfung `docker compose -f "$file" up -d --force-recreate`. Danach Anmeldung, Beamer, WebSocket-Status und Testmeldung kontrollieren. Eine frühere Codeversion kann neu gebaut werden, der bisherige Veranstaltungszustand bleibt verloren.
+
+## Entwicklung, Tests und CI
+
+Python 3.12 im Projektordner verwenden. Die Tests laufen ohne gestarteten Server. Für alle Prüfungen eine saubere Testkopie ohne produktive `config.json` verwenden.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+python -m pytest -q
+```
+
+Für den manuellen Betrieb mit eigener Konfiguration den Uvicorn-Befehl unten ohne die vorangestellte Dateiprüfung ausführen. Für **jeden** Integrationstest eine frische, leere lokale Instanz mit Standardpasswörtern in Terminal 1 starten. Port 5005 muss frei sein. Niemals gegen eine Veranstaltung testen.
+
+```sh
+test ! -e config.json && .venv/bin/uvicorn main:app --host 127.0.0.1 --port 5005 --workers 1 --no-access-log --log-level warning
+```
+
+In Terminal 2 im gleichen Ordner den Browser-Test ausführen. Alternativ zum Chromium-Download kann `CHROMIUM` auf eine vorhandene ausführbare Datei zeigen.
+
+```sh
+. .venv/bin/activate
+python -m pip install playwright
+python -m playwright install chromium
+python smoke.py
+```
+
+Danach Terminal 1 mit Strg+C stoppen, den Server frisch starten und in Terminal 2 `.venv/bin/python benchmark.py` ausführen. Der Benchmark erzeugt synthetische Meldungen und Reaktionen. Anschließend den Testserver beenden.
+
+Für Änderungen an Tailwind-Klassen oder CSS mit Node.js und npm `npm ci && sh build.sh` ausführen. Die erzeugten Dateien in `static/` mitprüfen. Der Workflow [Tests](.github/workflows/test.yml) installiert auf Ubuntu die Python-Abhängigkeiten, führt pytest und `docker build .` bei Push und Pull Request aus. Browser- und Lasttests laufen separat.
+
+**Prüfstand.** Zehn pytest-Tests bestanden, einschließlich Prozessneustart. Starlette warnt vor dem auslaufenden httpx-Testclient. Der Chromium-Test prüfte F5 für beide Rollen, eigene GO- und normale Meldung, Tabtrennung, Rollenwechsel, ungültigen Token sowie Anmeldung, Meldung, Aufruf, Uhr, Flamme und Rücknahme über alle drei Ansichten. Der separate Neustarttest mit Uvicorn meldete beide Rollen ab. Mobile Fensterbreite getestet, kein physisches Handy. Bei der lokalen Messung mit 20 Einträgen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen betrug der Median 2,87 ms, p95 4,78 ms und das Maximum 7,11 ms bis zum Empfang durch alle. Einzelmessung auf Loopback ohne TLS. Kein Kapazitätsversprechen. Die drei YAML-Dateien wurden gegen das Compose-Schema geprüft und beide Caddy-Konfigurationen mit Caddy 2.6.2 validiert. Docker-Build, laufendes Compose, öffentliche Zertifikate, externe CI und physischer QR-Scan wurden nicht geprüft.
 
 ---
----
 
+# Speakers List
 
-# Speakers' List (Redeliste)
+[Deutsch](#redeliste) · [Privacy](PRIVACY.md) · [Changes](CHANGELOG.md)
 
-A lightweight, real-time web application to manage speaker queues during meetings, conferences, or assemblies. Built with Python (FastAPI), WebSockets, and TailwindCSS.
+Redeliste manages speaking requests at assemblies, conferences and meetings. FastAPI serves Jinja2 templates. Vanilla JavaScript keeps the views in sync over WebSockets. Tailwind CSS and SortableJS ship locally. Once built, the application can run on a local network without a CDN.
 
----
+**Run exactly one process with one worker per list.** A restart, crash or container replacement erases the entire event. Schedule upgrades between meetings.
 
 ## Features
 
-- **Real-Time Synchronization:** All connected devices update instantly via WebSockets (no polling).
-- **Two-Tier Password Protection:** Separate passwords for the moderator dashboard (Admin) and the regular attendees (User).
-- **Procedural Motions (GO-Anträge):** Priority requests that automatically bypass regular queues and can be submitted even if the list is locked.
-- **On-Topic Marker:** Attendees can independently toggle an "On Topic" flag on their own speaking item; moderators can also toggle it in the admin panel.
-- **Flame Reactions & 60s Counter:** Attendees can send flames (`🔥`); a rolling 60-second counter tracks reactions with a configurable per-client cooldown.
-- **Beamer View (`/beamer`):** Clean live view for projectors or secondary screens showing active speakers, "On Topic" badges, and the 60s flame counter.
-- **Drag & Drop:** Easily reorder the speakers' list in the admin panel using mouse or touch.
-- **Freeze Function:** Admins can lock the list, preventing new regular requests.
-- **Active Speaker Tracking:** The currently speaking person is highlighted for all users.
-- **Dark Mode:** The UI automatically adapts to the user's system preferences.
+| View | How to use it |
+|---|---|
+| Participants `/` | Sign in with the participant password and enter a name. Submit a regular request or a procedural motion (GO). Withdraw either independently. |
+| Chair `/admin` | Sign in with the separate admin password. Add, rename, call or remove speakers. Drag the ☰ handle with a mouse or touch to reorder. Clearing the entire list requires confirmation. |
+| Projector `/beamer` | Show the current speaker, GO and topic badges, flame count and optional QR code on a second screen. The interface also offers a popup. |
 
----
+- **Order and freeze.** Regular requests follow arrival order. GO requests take priority over waiting regular requests, behind the current speaker and earlier GO requests at the front. Freezing blocks new regular participant requests while allowing GO.
+- **On topic.** Participants can flag their own request when joining and change it later. The chair can toggle the flag for anyone. The flag does not affect order.
+- **Calling and advancing.** Calling an entry highlights it everywhere. Alt+N finishes the active contribution and calls the first waiting speaker. With no active speaker it calls the first entry. Alt+S moves the active or first entry to the back and activates the new first entry. Shortcuts work outside input fields in the chair view.
+- **Speaking time.** After calling a speaker, press Start manually. Pause stops the clock, Start resumes, Reset restores the original allowance and +30 s adds time. GO has its own duration. Orange warns of the limit and red indicates overtime. There is no automatic advance. The server uses a monotonic clock in RAM and periodically synchronizes the displays.
+- **Agenda.** The chair can optionally set one current item of up to 160 characters. All views show it. Enter a blank title or clear the queue to remove it. No history is kept.
+- **Flames.** 🔥 counts reactions in the last 60 seconds. The per-client cooldown is independent and can exceed 60 seconds. A temporary client ID does not reliably identify an individual.
+- **Live status.** All views follow the system color scheme. A lost connection marks the display as stale. Clients retry with increasing delays and receive a full snapshot on reconnect. Reactions travel separately. If a change is unconfirmed, wait for “Live” and check the list before trying again. Writes are never automatically replayed.
 
-## Installation & Setup
+## Privacy and operation
 
-This project provides three Docker deployment methods depending on your use case. Docker and Docker Compose are required.
+Requests, reactions, timer and agenda stay in RAM. No database, tracking, undo or recovery. No requests, names or passwords are written to browser storage by the application.
 
-### Option A: Local / VPN (Standard)
-Ideal for testing, local networks, or VPNs (like Tailscale). The app runs unencrypted on port 5005.
+### Signing in within one tab
 
-1. Clone the repository:
-   `git clone https://github.com/Julian4060206/redeliste.git && cd redeliste`
-2. Configure the App:
-   Create or edit the `config.json` file to set your custom title, passwords, and optional flame cooldown in seconds (default: `5`, `0` disables the cooldown):
-   ```json
-   {
-       "title": "My Speakers' List",
-       "admin_password": "your_secure_admin_password",
-       "user_password": "your_secure_user_password",
-       "flame_cooldown_seconds": 5
-   }
-   ```
-3. Start the container:
-   `docker compose up -d --build`
-4. The app is now available at `http://localhost:5005`. Access the admin panel at `/admin` and the beamer view at `/beamer`.
+After F5 or a mobile reload the application validates a random session token with the server. Participants and chairs stay signed in for up to eight hours from login. Participants regain control of their outstanding regular and GO requests. No request is resubmitted. An independently opened tab requires a separate login.
 
----
+Only the role and token enter `sessionStorage`. Browsers can copy this storage when duplicating or restoring tabs. On shared devices use a private browser window and close all private windows afterwards. Switching between participant and chair views in one tab, expiry and server restart end ownership. If storage is blocked you must sign in again on reload. Withdraw outstanding requests before switching roles if appropriate. The chair can remove orphaned entries. When upgrading from older releases, close old tabs and clear site data.
 
-### Option B: Production Server (Public Domain via Caddy)
-The setup for actual web servers. This uses Caddy as a reverse proxy to handle WebSocket routing and automatically fetch a free SSL certificate (HTTPS) via Let's Encrypt.
+**Anyone who can reach the server can read the list via `/beamer` and `/ws`.** Passwords protect actions. The backward-compatible `/api/leave` endpoint accepts a participant password and entry ID. Restrict access to a trusted group using a VPN and firewall. HTTPS encrypts traffic. Disable access logs, traces, core dumps, swap and browser session restoration. The Compose files discard container logs. Caddy stores certificate data. Configuration and passwords live in files. See [PRIVACY.md](PRIVACY.md) for operational limits.
 
-1. Clone the repository:
-   `git clone https://github.com/Julian4060206/redeliste.git && cd redeliste`
-2. Prepare Environment Variables:
-   `cp .env.example .env`
-   Open `.env` and set your domain (e.g., `DOMAIN=redeliste.my-domain.com`).
-   Important: Ensure your domain's DNS A-Record points to your server's IP address before starting, otherwise the SSL certificate provisioning will fail.
-3. Configure the App:
-   Edit `config.json` to set your title, passwords, and `flame_cooldown_seconds` (see Option A).
-4. Start the Production Setup:
-   `docker compose -f docker-compose.prod.yml up -d --build`
-5. The app is now securely available at `https://your-domain.com`.
+## Installation and setup
 
----
+These commands assume a POSIX shell, Docker with Compose v2 and Git for bundle users. Use the local `redeliste-de` release. Extract the ZIP and enter the project directory or run the following from the directory containing the bundle.
 
-### Option C: Any Number of Instances on One Server (Multi-Setup)
-The ideal setup if you want to run the application for multiple groups (e.g., various committees, events, or boards) simultaneously on the same server. A centralized Caddy proxy routes traffic to the correct containers based on subdomains and handles HTTPS automatically. You can scale this setup to as many instances as you need.
+```sh
+git clone -b redeliste-de redeliste-de.bundle redeliste
+cd redeliste
+docker compose version
+```
 
-1. Create a Master Directory:
-   `mkdir -p /opt/redeliste_master && cd /opt/redeliste_master`
-2. Prepare Configuration Files:
-   Download the `config.example.json` from the repository and rename it locally for each of your groups. Repeat this step for any additional groups you need:
-   ```bash
-   curl -o config_group1.json [https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json](https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json)
-   curl -o config_group2.json [https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json](https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json)
-   curl -o config_group3.json [https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json](https://raw.githubusercontent.com/Julian4060206/redeliste/main/config.example.json)
-   ```
-   Edit these files to set custom titles, passwords, and optional `flame_cooldown_seconds` for each instance.
-3. Create the `docker-compose.yml`:
-   Create the file. The app builds directly from the GitHub repository, and your local config files are mapped into the containers as `config.json`. Just add a new block for any additional group you need:
+For A and B, create the configuration in the project directory. This preserves any existing file.
 
-   ```yaml
-   version: '3.8'
-   services:
-     group1:
-       build: [https://github.com/Julian4060206/redeliste.git#main](https://github.com/Julian4060206/redeliste.git#main)
-       container_name: redeliste_group1
-       restart: unless-stopped
-       volumes:
-         - ./config_group1.json:/app/config.json
+```sh
+test -f config.json || cp config.example.json config.json
+```
 
-     group2:
-       build: [https://github.com/Julian4060206/redeliste.git#main](https://github.com/Julian4060206/redeliste.git#main)
-       container_name: redeliste_group2
-       restart: unless-stopped
-       volumes:
-         - ./config_group2.json:/app/config.json
+Edit `config.json` before starting. Replace both placeholders with distinct strong passwords using printable ASCII characters for HTTP headers. Restrict file permissions and keep secrets out of Git. Without the file, direct Python execution uses insecure test defaults `admin` and `user`. Docker needs the file before mounting it.
 
-     group3:
-       build: [https://github.com/Julian4060206/redeliste.git#main](https://github.com/Julian4060206/redeliste.git#main)
-       container_name: redeliste_group3
-       restart: unless-stopped
-       volumes:
-         - ./config_group3.json:/app/config.json
+```json
+{
+    "title": "Meine Redeliste",
+    "admin_password": "dein_sicheres_admin_passwort",
+    "user_password": "dein_sicheres_user_passwort",
+    "flame_cooldown_seconds": 5,
+    "timer_enabled": true,
+    "speech_seconds": 180,
+    "go_seconds": 60,
+    "warning_seconds": 15,
+    "participant_url": "",
+    "agenda_enabled": false,
+    "flames_enabled": true
+}
+```
 
-     caddy_proxy:
-       image: caddy:2-alpine
-       container_name: redeliste_proxy
-       restart: unless-stopped
-       ports:
-         - "80:80"
-         - "443:443"
-       volumes:
-         - ./Caddyfile:/etc/caddy/Caddyfile
-         - caddy_data:/data
-         - caddy_config:/config
+| Field | Meaning |
+|---|---|
+| `title` | Title for participant and chair pages |
+| `admin_password` / `user_password` | Chair and participant passwords |
+| `flame_cooldown_seconds` | 5 seconds per client, 0 disables cooldown |
+| `flames_enabled` | Enabled by default, `false` disables sending |
+| `timer_enabled` | Enabled by default, `false` hides speaking time |
+| `speech_seconds` / `go_seconds` | Positive numbers in seconds, 180 for regular requests and 60 for GO |
+| `warning_seconds` | Warn at 15 seconds remaining |
+| `participant_url` | Empty disables QR. Enter a reachable full address such as `https://list.example.org/` without credentials or tokens. The server generates the SVG locally. |
+| `agenda_enabled` | Off by default, `true` enables the current agenda item |
 
-   volumes:
-     caddy_data:
-     caddy_config:
-   ```
-4. Create the `Caddyfile`:
-   Create the file to map your subdomains to the respective containers. Important: The DNS A-Records for all your subdomains must point to your server's IP before starting to ensure successful HTTPS provisioning.
+The added fields are optional. Use unquoted JSON numbers and booleans. Check syntax with `python3 -m json.tool config.json >/dev/null`. Changes take effect at process startup.
 
-   ```caddyfile
-   group1.your-domain.com {
-       reverse_proxy redeliste_group1:5005
-   }
+### Option A – Local network or VPN
 
-   group2.your-domain.com {
-       reverse_proxy redeliste_group2:5005
-   }
+1. Prepare the configuration as above. Port 5005 must be free. The included `docker-compose.yml` publishes it on all host interfaces. Restrict access with a firewall first. For a single machine, change the local port mapping to `"127.0.0.1:5005:5005"`.
+2. Validate, build and start from the project directory.
 
-   group3.your-domain.com {
-       reverse_proxy redeliste_group3:5005
-   }
-   ```
-5. Start the Multi-Setup:
-   `docker compose up -d --build`
-   The instances are now securely available under their respective subdomains.
+```sh
+docker compose config -q
+docker compose up -d --build
+docker compose ps
+```
 
----
+3. Open [participants](http://localhost:5005/), [chair](http://localhost:5005/admin) and [projector](http://localhost:5005/beamer). On other devices replace `localhost` with the server’s reachable VPN address. Use plain HTTP only on loopback or inside an encrypted tunnel.
+4. Check a sample request across all views. Stop with `docker compose down`. For an offline meeting build the images beforehand and use `docker compose up -d --no-build --pull never` locally.
 
-## Updating Existing Instances
+### Option B – Production with a domain and Caddy
 
-After code changes on GitHub (or in your local clone), rebuild the container images and restart the services. Your mounted `config*.json` files remain untouched.
+1. Point DNS to your host. Check A and, where applicable, AAAA records. Make ports 80 and 443 available to Caddy and allow certificate validation. Public certificates require network access. Apply separate access restrictions to the application.
+2. Edit the existing hidden `.env` file. Replace the placeholder with a line such as `DOMAIN=list.example.org` without scheme or path. There is no `.env.example`. If extraction omitted the file, create it with this line. Git tracks the supplied `.env`. Keep secrets out of it.
+3. Prepare `config.json` as above. Set the HTTPS participant address for QR if desired. Only Caddy publishes ports. The included `Caddyfile` forwards HTTP and WebSockets internally to `redeliste:5005`.
 
-1. Navigate to your deployment directory (e.g., `/opt/redeliste_master`):
-   ```bash
-   cd /opt/redeliste_master
-   ```
-   *(If you cloned the repository locally under Option A/B, run `git pull` first).*
-2. Rebuild images without cache and recreate the containers:
-   ```bash
-   docker compose build --no-cache
-   docker compose up -d
-   ```
-   *(For Option B, use `docker compose -f docker-compose.prod.yml build --no-cache && docker compose -f docker-compose.prod.yml up -d`).*
-3. Optionally remove dangling Docker images:
-   ```bash
-   docker image prune -f
-   ```
+```sh
+docker compose -f docker-compose.prod.yml config -q
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps
+```
+
+4. Check the certificate, “Live” indicator and a sample request at `https://list.example.org/`, `/admin` and `/beamer`. For troubleshooting check DNS, firewall, port conflicts and `docker compose -f docker-compose.prod.yml ps` first. Stop with `docker compose -f docker-compose.prod.yml down`. Omit `-v` to retain Caddy volumes.
+
+### Option C – Multiple independent lists on one server
+
+One shared Caddy binds ports 80 and 443. Use this setup instead of running B on those same ports. Each group has its own subdomain, configuration and process. Queues are independent. Configure DNS for both domains as in B.
+
+1. Create the files outside the build context. Adjust titles, passwords and optional participant addresses separately.
+
+```sh
+mkdir -p ../groups
+for group in a b; do
+  file="../groups/config-$group.json"
+  test -f "$file" || cp config.example.json "$file"
+done
+```
+
+2. Save `compose.multi.yaml` in the project directory. Paths are relative to that directory.
+
+```yaml
+services:
+  group-a:
+    build: .
+    restart: unless-stopped
+    logging: {driver: "none"}
+    volumes:
+      - ../groups/config-a.json:/app/config.json:ro
+  group-b:
+    build: .
+    restart: unless-stopped
+    logging: {driver: "none"}
+    volumes:
+      - ../groups/config-b.json:/app/config.json:ro
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: {driver: "none"}
+    depends_on: [group-a, group-b]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.multi:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+```
+
+3. Save `Caddyfile.multi` alongside it. Replace both example domains. Service names must match the YAML file.
+
+```caddyfile
+a.example.org {
+	reverse_proxy group-a:5005
+}
+
+b.example.org {
+	reverse_proxy group-b:5005
+}
+```
+
+4. Validate both files and start the project.
+
+```sh
+docker compose -f compose.multi.yaml config -q
+docker compose -f compose.multi.yaml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+docker compose -f compose.multi.yaml up -d --build
+docker compose -f compose.multi.yaml ps
+```
+
+5. Open all three views under each domain. A request in group A must not appear in B. For each additional group add a configuration file, a uniquely named service, a `depends_on` entry and a domain block. Stop with `docker compose -f compose.multi.yaml down`.
+
+## Updating existing instances
+
+**Replacing a process discards its meeting.** Finish the event first. Back up only protected configuration files, domain settings and proxy settings. Read [CHANGELOG.md](CHANGELOG.md) and compare fields with `config.example.json`. Retain existing passwords unless rotation is needed.
+
+- **First import from a different history.** Clone the bundle into a new directory as shown above. Transfer your configuration separately. Keep branches with divergent histories separate.
+- **Bundle with shared history.** Inspect the history in a clean checkout and fast-forward only if appropriate. Save and reconcile local edits such as `.env` separately before continuing. Do not overwrite divergent work.
+
+```sh
+git status --short
+git bundle verify ../redeliste-de.bundle
+git fetch ../redeliste-de.bundle redeliste-de
+git log --oneline HEAD..FETCH_HEAD
+git merge --ff-only FETCH_HEAD
+```
+
+- **ZIP.** Extract into a new directory, review and transfer configuration and local customizations. Keep the original Compose project name when changing directories so Caddy finds its volumes.
+- **For application updates** select exactly one file. Set `file=docker-compose.yml` for A, `file=docker-compose.prod.yml` for B or `file=compose.multi.yaml` for C. For an online rebuild run these commands in the same shell.
+
+```sh
+docker compose -f "$file" config -q
+docker compose -f "$file" build --pull
+docker compose -f "$file" up -d --force-recreate
+docker compose -f "$file" ps
+```
+
+After a configuration-only change, validate and run `docker compose -f "$file" up -d --force-recreate`. Check login, projector, WebSocket status and a sample request. Rebuilding an older release cannot recover a previous meeting.
+
+## Development, tests and CI
+
+Use Python 3.12 in the project directory. Unit and integration tests in pytest run without a separate server. Use a clean test copy without a production `config.json`.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+python -m pytest -q
+```
+
+For manual operation with your own configuration, run the Uvicorn command below without the leading file check. For **each** standalone integration script, start a fresh empty localhost instance with default passwords in terminal 1. Port 5005 must be free. Never run these scripts against a live meeting.
+
+```sh
+test ! -e config.json && .venv/bin/uvicorn main:app --host 127.0.0.1 --port 5005 --workers 1 --no-access-log --log-level warning
+```
+
+In terminal 2 use the same directory for the browser test. Instead of downloading Chromium, point `CHROMIUM` to an existing executable.
+
+```sh
+. .venv/bin/activate
+python -m pip install playwright
+python -m playwright install chromium
+python smoke.py
+```
+
+Stop terminal 1 with Ctrl+C, start the server afresh and run `.venv/bin/python benchmark.py` in terminal 2. The benchmark creates synthetic requests and reactions. Stop the test server afterwards.
+
+After changing Tailwind classes or CSS run `npm ci && sh build.sh` with Node.js and npm. Review generated files in `static/`. The [Tests workflow](.github/workflows/test.yml) installs Python dependencies on Ubuntu and runs pytest and `docker build .` on pushes and pull requests. Browser and load tests are separate.
+
+**Verification.** Ten pytest tests passed, including a process restart. Starlette warns about deprecated httpx TestClient support. The Chromium test exercised reloads for both roles, regular and GO ownership, tab isolation, role switching, an invalid token and login, joining, calling a speaker, starting the timer, reacting and withdrawing across all three views. A separate Uvicorn restart test signed out both roles. Mobile viewport tested, no physical phone. In the local benchmark with 20 entries, 100 connections, 25 reconnects and 30 reactions, delivery to all clients took a median 2.87 ms, p95 4.78 ms and maximum 7.11 ms. This was a single loopback measurement without TLS. Capacity will vary. All three YAML files passed Compose schema validation and Caddy 2.6.2 validated both Caddy configurations. Docker build, running Compose services, public certificates, hosted CI and a physical QR scan were not verified.
