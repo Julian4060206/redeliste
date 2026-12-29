@@ -11,11 +11,12 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocke
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-# --- Config ---
+# --- Konfiguration ---
 CONFIG_FILE = "config.json"
 
 
 def load_config():
+    """Liest die Konfiguration beim Start und verwendet ohne Datei die lokalen Testwerte."""
     if os.path.exists(CONFIG_FILE):
         with open(CONFIG_FILE, "r") as f:
             return json.load(f)
@@ -28,6 +29,7 @@ def load_config():
 
 
 def get_flame_cooldown_seconds(cfg: Dict) -> float:
+    """Liest die Sperrfrist in Sekunden und begrenzt sie nach unten auf null."""
     raw_value = cfg.get("flame_cooldown_seconds", 5)
     try:
         value = float(raw_value)
@@ -38,7 +40,7 @@ def get_flame_cooldown_seconds(cfg: Dict) -> float:
 
 config = load_config()
 
-# --- Globaler State ---
+# --- Veranstaltungsdaten im Arbeitsspeicher ---
 state: List[Dict] = []
 client_counter = 1
 is_frozen = False
@@ -54,7 +56,7 @@ last_flame_count = 0
 def prune_and_count_flames(now: Optional[float] = None) -> int:
     """Entfernt Zeitstempel älter als 60 Sekunden und gibt die aktuelle Anzahl zurück."""
     if now is None:
-        now = time.time()
+        now = time.monotonic()
     cutoff = now - FLAME_WINDOW_SECONDS
     while flame_timestamps and flame_timestamps[0] <= cutoff:
         flame_timestamps.popleft()
@@ -121,6 +123,7 @@ async def flame_decay_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Startet die regelmäßige Aktualisierung und beendet sie mit der Anwendung."""
     decay_task = asyncio.create_task(flame_decay_loop())
     try:
         yield
@@ -146,7 +149,7 @@ def require_admin_token(x_admin_token: Optional[str]):
         raise HTTPException(status_code=401, detail="Falsches Passwort")
 
 
-# --- Frontend Routes ---
+# --- Seiten für Teilnahme, Leitung und Beamer ---
 @app.get("/")
 async def get_public(request: Request):
     return templates.TemplateResponse(
@@ -178,7 +181,7 @@ async def get_beamer(request: Request):
     )
 
 
-# --- API Models ---
+# --- Datenmodelle für die API ---
 class JoinRequest(BaseModel):
     name: str
     is_go: bool = False
@@ -194,7 +197,7 @@ class ToggleTopicRequest(BaseModel):
     on_topic: Optional[bool] = None
 
 
-# --- API Routes ---
+# --- Aktionen der Teilnehmer und der Leitung ---
 @app.post("/api/user/ping")
 async def verify_user(x_user_token: Optional[str] = Header(None)):
     require_user_token(x_user_token)
@@ -203,6 +206,7 @@ async def verify_user(x_user_token: Optional[str] = Header(None)):
 
 @app.post("/api/join")
 async def join_list(req: JoinRequest, x_user_token: Optional[str] = Header(None)):
+    # Sortiert normale Meldungen nach Eingang und GO-Anträge mit Vorrang ein.
     global client_counter, state, is_frozen
     require_user_token(x_user_token)
 
@@ -221,6 +225,7 @@ async def join_list(req: JoinRequest, x_user_token: Optional[str] = Header(None)
     }
 
     if req.is_go:
+        # Aktiven Beitrag und bereits wartende GO-Anträge an der Spitze belassen.
         insert_idx = 0
         for i, p in enumerate(state):
             if p.get("active") or p.get("is_go"):
@@ -238,6 +243,7 @@ async def join_list(req: JoinRequest, x_user_token: Optional[str] = Header(None)
 
 @app.post("/api/leave")
 async def leave_list(req: LeaveRequest, x_user_token: Optional[str] = Header(None)):
+    # Entfernt die angegebene Meldung und verteilt die aktualisierte Liste.
     global state
     require_user_token(x_user_token)
 
@@ -287,11 +293,11 @@ async def trigger_flame(
     """Registriert eine Flammen-Reaction mit konfigurierbarem Cooldown pro Client."""
     require_user_token(x_user_token)
 
-    now = time.time()
+    now = time.monotonic()
     client_key = (x_client_id or "anonymous").strip() or "anonymous"
 
     stale_clients = [
-        cid for cid, ts in last_flame_by_client.items() if now - ts > FLAME_WINDOW_SECONDS
+        cid for cid, ts in last_flame_by_client.items() if now - ts >= FLAME_COOLDOWN_SECONDS
     ]
     for cid in stale_clients:
         del last_flame_by_client[cid]
@@ -320,6 +326,7 @@ async def admin_action(
     new_name: Optional[str] = None,
     x_admin_token: Optional[str] = Header(None),
 ):
+    # Prüft die Berechtigung der Leitung vor jeder Änderung.
     global state, client_counter, is_frozen
     require_admin_token(x_admin_token)
 
@@ -370,6 +377,7 @@ async def admin_action(
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    # Hält die Verbindung offen und entfernt sie auch bei einem Abbruch.
     await manager.connect(websocket)
     try:
         while True:
