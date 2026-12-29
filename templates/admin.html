@@ -8,6 +8,8 @@
     <script src="/static/Sortable.min.js"></script>
     <script src="/static/common.js"></script>
     <script src="/static/session.js"></script>
+    <link rel="stylesheet" href="/static/settings.css">
+    <script defer src="/static/settings.js"></script>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 font-sans max-w-lg mx-auto transition-colors duration-300 flex flex-col min-h-screen">
     {# Verbindungsstatus, Redezeit und aktueller Tagesordnungspunkt #}<div role="status" id="live" class="text-sm text-center mb-2">Verbindung wird aufgebaut …</div>
@@ -25,6 +27,9 @@
         </div>
 
         <div id="adminSection" class="hidden">
+            <button type="button" id="openSettings" aria-haspopup="dialog" aria-controls="settingsDialog"><span aria-hidden="true">⚙</span> Einstellungen</button>
+            <p id="settingsResult" role="status"></p>
+            {% include "settings.html" %}
             <div class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-md mb-6 transition-colors">
                 
                 <div class="flex gap-2 mb-4">
