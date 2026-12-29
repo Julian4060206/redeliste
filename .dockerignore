@@ -1,0 +1,9 @@
+config.json
+.git
+.env
+node_modules
+__pycache__
+.pytest_cache
+
+.venv
+config*.json

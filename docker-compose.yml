@@ -3,6 +3,7 @@ services:
     build: .
     container_name: redeliste
     restart: unless-stopped
+    logging: {driver: "none"}
     ports:
       - "5005:5005"
     volumes:

@@ -4,6 +4,7 @@ services:
     build: .
     container_name: redeliste_app
     restart: unless-stopped
+    logging: {driver: "none"}
     # Keine Ports freigegeben, Caddy regelt das intern
     volumes:
       - ./config.json:/app/config.json
@@ -12,6 +13,7 @@ services:
     image: caddy:2-alpine
     container_name: redeliste_proxy
     restart: unless-stopped
+    logging: {driver: "none"}
     ports:
       - "80:80"
       - "443:443"
