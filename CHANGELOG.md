@@ -1,6 +1,11 @@
 # Redeliste Live
 
-Änderungen gegenüber der gemeinsamen Basis `6cee832`. Den Verlauf zeigt `git log --reverse --oneline 6cee832..redeliste-start`.
+Änderungen gegenüber der gemeinsamen Basis `6cee832`. Den Verlauf zeigt `git log --reverse --oneline 6cee832..redeliste-beamer`.
+
+## Beamer im Vordergrund
+
+- Die Leitung, die Teilnahme und die separate Beamerseite können das native Dokument-Bild-in-Bild-Fenster öffnen. Die Oberfläche unterscheidet es vom normalen Fenster und meldet fehlende Unterstützung oder eine Blockade.
+- Die Projektion enthält die öffentliche Live-Ansicht mit eigener Verbindung und reagiert auf Größenänderungen. Der gezielte Chromium-Test prüft Öffnen, laufende Aktualisierungen, Schließen und die Rückkehr zur normalen Ansicht.
 
 ## Konfiguration und Anmeldung beim Start
 

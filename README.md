@@ -12,7 +12,7 @@ Redeliste verwaltet Wortmeldungen bei Versammlungen, Konferenzen und Sitzungen. 
 |---|---|
 | Teilnahme `/` | Mit dem Teilnehmerpasswort anmelden, Namen eingeben und eine normale Meldung oder einen Geschäftsordnungsantrag (GO) abgeben. Beide lassen sich einzeln zurückziehen. |
 | Versammlungsleitung `/admin` | Mit eigenem Passwort anmelden, Personen hinzufügen, umbenennen, aufrufen oder entfernen. Am Griff ☰ per Maus oder Touch sortieren. Die gesamte Liste lässt sich nach Bestätigung leeren. |
-| Projektion `/beamer` | Die Liste mit aktivem Beitrag, GO, Themenmarkierung, Flammenzähler und optionalem QR-Code auf einem zweiten Bildschirm zeigen. Das Popup lässt sich auch aus der Oberfläche öffnen. |
+| Projektion `/beamer` | Die Liste mit aktivem Beitrag, GO, Themenmarkierung, Flammenzähler und optionalem QR-Code auf einem zweiten Bildschirm zeigen. Die Ansicht lässt sich als Vordergrundfenster oder normales Fenster öffnen. |
 
 - **Reihenfolge und Freeze.** Normale Meldungen stehen in Eingangsreihenfolge. GO wird vor wartenden normalen Beiträgen eingeordnet, hinter dem aktiven Beitrag und bereits vorn stehenden GO-Anträgen. Freeze sperrt neue reguläre Teilnehmermeldungen. GO bleibt möglich.
 - **Zum aktuellen Thema.** Die meldende Person kann den Themenbezug beim Eintragen wählen und später für den eigenen Eintrag ändern. Die Leitung kann ihn für jeden Beitrag umschalten. Das Merkmal ändert die Reihenfolge nicht.
@@ -21,6 +21,19 @@ Redeliste verwaltet Wortmeldungen bei Versammlungen, Konferenzen und Sitzungen. 
 - **Agenda.** Optional setzt die Leitung einen aktuellen Tagesordnungspunkt mit maximal 160 Zeichen. Alle Ansichten zeigen ihn. Ein leerer Titel oder das Leeren der Liste entfernt ihn. Es gibt keine Historie.
 - **Flammen.** 🔥 zählt die Reaktionen der letzten 60 Sekunden. Die Sperrfrist pro Client gilt unabhängig davon, auch über 60 Sekunden hinaus. Die Client-ID ist flüchtig und keine verlässliche Personenidentifikation.
 - **Live-Anzeige.** Alle Ansichten folgen dem Systemfarbschema. Bei Verbindungsverlust wird die Anzeige als veraltet markiert. Der Client verbindet sich mit zunehmendem Abstand erneut und erhält einen vollständigen Stand. Reaktionen werden separat übertragen. Bei unbestätigten Änderungen erst nach „Live“ den Stand prüfen. Es gibt keine automatische Wiederholung.
+
+## Beamer über Präsentation oder Protokoll legen
+
+1. Am Präsentationsrechner einen aktuellen Desktop-Browser mit **Document Picture-in-Picture** verwenden, etwa Chrome oder Edge mit verfügbarer API. Die Seite direkt über HTTPS oder auf demselben Rechner über `http://localhost:5005` öffnen. Eine unverschlüsselte LAN- oder VPN-IP gilt üblicherweise nicht als sicherer Browserkontext.
+2. In der Leitung, der Teilnahme oder direkt auf `/beamer` auf **Beamer im Vordergrund** klicken. Erst der Klick öffnet das native Bild-in-Bild-Fenster. Das Fenster an die gewünschte Stelle ziehen und an den Rändern vergrößern oder verkleinern.
+3. Den öffnenden Tab geöffnet lassen. In einen anderen Tab oder zu PowerPoint wechseln. Schließen, Neuladen oder Wegnavigieren im Ausgangstab beendet das Overlay. Für eine von der Anmeldung unabhängige Projektion am besten aus einem eigenen `/beamer`-Tab starten.
+4. Das Bild-in-Bild-Fenster schließen oder im Ausgangstab **Vordergrundfenster schließen** wählen. Beim Start von `/beamer` führt **Zurück zur normalen Ansicht** direkt zur weiterhin geöffneten Projektion.
+
+**Normales Fenster** öffnet die Projektion ohne garantierte Vordergrundposition. Bei fehlender Unterstützung oder blockierter Berechtigung zeigt die Seite einen Hinweis. Browserberechtigungen, HTTPS und gegebenenfalls die Popup-Einstellungen prüfen. Die Anwendung erzwingt keinen Fokuswechsel.
+
+Vor der Sitzung auf dem Zielbildschirm testen. Exklusives Vollbild, andere virtuelle Desktops und einzelne Bildschirmfreigaben können das Fenster verdecken oder von der Übertragung ausnehmen. Für PowerPoint die Präsentation möglichst im Fenster zeigen. Für entfernte Teilnehmende den Präsentationsbildschirm mit dem Overlay teilen und die Vorschau kontrollieren. Private Inhalte und die Moderation von diesem Bildschirm fernhalten.
+
+[Chrome-Dokumentation](https://developer.chrome.com/docs/web-platform/document-picture-in-picture) · [Browserunterstützung bei MDN](https://developer.mozilla.org/en-US/docs/Web/API/Document_Picture-in-Picture_API)
 
 ## Datenschutz und Betrieb
 
@@ -36,10 +49,10 @@ Nur Rolle und Token liegen in `sessionStorage`. Browser können diesen Speicher 
 
 ## Installation und Start
 
-Die Befehle verwenden eine POSIX-Shell, Docker mit Compose v2 und für das Bundle Git. Nutze den lokalen Stand `redeliste-start`. Entpacke das ZIP und öffne den Projektordner oder klone das Bundle aus dessen Verzeichnis.
+Die Befehle verwenden eine POSIX-Shell, Docker mit Compose v2 und für das Bundle Git. Nutze den lokalen Stand `redeliste-beamer`. Entpacke das ZIP und öffne den Projektordner oder klone das Bundle aus dessen Verzeichnis.
 
 ```sh
-git clone -b redeliste-start redeliste-start.bundle redeliste
+git clone -b redeliste-beamer redeliste-beamer.bundle redeliste
 cd redeliste
 docker compose version
 ```
@@ -220,8 +233,8 @@ docker compose -f compose.multi.yaml ps
 
 ```sh
 git status --short
-git bundle verify ../redeliste-start.bundle
-git fetch ../redeliste-start.bundle redeliste-start
+git bundle verify ../redeliste-beamer.bundle
+git fetch ../redeliste-beamer.bundle redeliste-beamer
 git log --oneline HEAD..FETCH_HEAD
 git merge --ff-only FETCH_HEAD
 ```
@@ -333,6 +346,8 @@ Danach Terminal 1 mit Strg+C stoppen, den Server frisch starten und in Terminal 
 
 Für Änderungen an Tailwind-Klassen oder CSS mit Node.js und npm `npm ci && sh build.sh` ausführen. Die erzeugten Dateien in `static/` mitprüfen. Der Workflow [Tests](.github/workflows/test.yml) installiert auf Ubuntu die Python-Abhängigkeiten, führt pytest und `docker build .` bei Push und Pull Request aus. Browser- und Lasttests laufen separat.
 
+Für `python smoke_beamer.py` eine eigene frische Instanz wie oben starten. Der Test benötigt die echte Document-Picture-in-Picture-API. Mit `HEADED=1 python smoke_beamer.py` lässt er sich auf einem grafischen Desktop ausführen. Geprüft mit Chromium 158 ohne grafische Oberfläche, einschließlich Größenänderung und Live-Daten bei angehaltenem Ausgangstab. Die Fensterreihenfolge über PowerPoint, Bildschirmfreigaben und andere Betriebssysteme wurden nicht geprüft.
+
 **Prüfstand.** 21 pytest-Tests bestanden, einschließlich Prozessneustart. Starlette warnt vor dem auslaufenden httpx-Testclient. Der Chromium-Test prüfte den Einstellungsdialog, Fehler, Abbrechen, Übernehmen, Zurücksetzen, Live-Neuverbindung und F5 für beide Rollen, eigene GO- und normale Meldung, Tabtrennung, Rollenwechsel, ungültigen Token sowie Anmeldung, Meldung, Aufruf, Uhr, Flamme und Rücknahme über alle drei Ansichten. Der separate Neustarttest mit Uvicorn meldete beide Rollen ab. Mobile Fensterbreite getestet, kein physisches Handy. Bei der lokalen Messung mit 20 Einträgen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen betrug der Median 3,89 ms, p95 6,42 ms und das Maximum 7,99 ms bis zum Empfang durch alle. Einzelmessung auf Loopback ohne TLS. Kein Kapazitätsversprechen. Die drei YAML-Dateien wurden gegen das Compose-Schema geprüft und beide Caddy-Konfigurationen mit Caddy 2.6.2 validiert. Docker-Build, laufendes Compose, öffentliche Zertifikate, externe CI und physischer QR-Scan wurden nicht geprüft.
 
 ---
@@ -351,7 +366,7 @@ Redeliste manages speaking requests at assemblies, conferences and meetings. Fas
 |---|---|
 | Participants `/` | Sign in with the participant password and enter a name. Submit a regular request or a procedural motion (GO). Withdraw either independently. |
 | Chair `/admin` | Sign in with the separate admin password. Add, rename, call or remove speakers. Drag the ☰ handle with a mouse or touch to reorder. Clearing the entire list requires confirmation. |
-| Projector `/beamer` | Show the current speaker, GO and topic badges, flame count and optional QR code on a second screen. The interface also offers a popup. |
+| Projector `/beamer` | Show the current speaker, GO and topic badges, flame count and optional QR code on a second screen. Choose a floating picture-in-picture window or a normal window. |
 
 - **Order and freeze.** Regular requests follow arrival order. GO requests take priority over waiting regular requests, behind the current speaker and earlier GO requests at the front. Freezing blocks new regular participant requests while allowing GO.
 - **On topic.** Participants can flag their own request when joining and change it later. The chair can toggle the flag for anyone. The flag does not affect order.
@@ -360,6 +375,19 @@ Redeliste manages speaking requests at assemblies, conferences and meetings. Fas
 - **Agenda.** The chair can optionally set one current item of up to 160 characters. All views show it. Enter a blank title or clear the queue to remove it. No history is kept.
 - **Flames.** 🔥 counts reactions in the last 60 seconds. The per-client cooldown is independent and can exceed 60 seconds. A temporary client ID does not reliably identify an individual.
 - **Live status.** All views follow the system color scheme. A lost connection marks the display as stale. Clients retry with increasing delays and receive a full snapshot on reconnect. Reactions travel separately. If a change is unconfirmed, wait for “Live” and check the list before trying again. Writes are never automatically replayed.
+
+## Floating the projector over slides or shared minutes
+
+1. Use a current desktop browser with **Document Picture-in-Picture**, such as Chrome or Edge with the API enabled. Open the site directly via HTTPS or use `http://localhost:5005` on the same computer. Plain HTTP on a LAN or VPN address generally does not qualify as a secure browser context.
+2. In the chair view, participant view or directly on `/beamer`, click **Beamer im Vordergrund**. This user gesture requests a native picture-in-picture window. Drag it into place and resize it using the edges.
+3. Leave the originating tab open. Switch to another tab or application. Closing, reloading or navigating away in the originating tab ends the overlay. For a projection independent of login sessions, start from a dedicated `/beamer` tab.
+4. Close the picture-in-picture window or choose **Vordergrundfenster schließen** in the originating tab. When launched from `/beamer`, **Zurück zur normalen Ansicht** returns to the normal projection that remained open.
+
+**Normales Fenster** opens an ordinary window without guaranteed foreground placement. The page indicates missing support or a blocked request. Check permissions, HTTPS and popup restrictions. The application never forces focus.
+
+Test on the presentation display before the meeting. Exclusive fullscreen, separate virtual desktops and application-only sharing may hide or omit the floating window. Prefer a windowed PowerPoint slide show. For remote participants, share the presentation display including the overlay and check the preview. Keep private information and chair controls off that display.
+
+[Chrome documentation](https://developer.chrome.com/docs/web-platform/document-picture-in-picture) · [MDN browser compatibility](https://developer.mozilla.org/en-US/docs/Web/API/Document_Picture-in-Picture_API)
 
 ## Privacy and operation
 
@@ -375,10 +403,10 @@ Only the role and token enter `sessionStorage`. Browsers can copy this storage w
 
 ## Installation and setup
 
-These commands assume a POSIX shell, Docker with Compose v2 and Git for bundle users. Use the local `redeliste-start` release. Extract the ZIP and enter the project directory or run the following from the directory containing the bundle.
+These commands assume a POSIX shell, Docker with Compose v2 and Git for bundle users. Use the local `redeliste-beamer` release. Extract the ZIP and enter the project directory or run the following from the directory containing the bundle.
 
 ```sh
-git clone -b redeliste-start redeliste-start.bundle redeliste
+git clone -b redeliste-beamer redeliste-beamer.bundle redeliste
 cd redeliste
 docker compose version
 ```
@@ -559,8 +587,8 @@ docker compose -f compose.multi.yaml ps
 
 ```sh
 git status --short
-git bundle verify ../redeliste-start.bundle
-git fetch ../redeliste-start.bundle redeliste-start
+git bundle verify ../redeliste-beamer.bundle
+git fetch ../redeliste-beamer.bundle redeliste-beamer
 git log --oneline HEAD..FETCH_HEAD
 git merge --ff-only FETCH_HEAD
 ```
@@ -671,5 +699,7 @@ python smoke.py
 Stop terminal 1 with Ctrl+C, start the server afresh and run `.venv/bin/python benchmark.py` in terminal 2. The benchmark creates synthetic requests and reactions. Stop the test server afterwards.
 
 After changing Tailwind classes or CSS run `npm ci && sh build.sh` with Node.js and npm. Review generated files in `static/`. The [Tests workflow](.github/workflows/test.yml) installs Python dependencies on Ubuntu and runs pytest and `docker build .` on pushes and pull requests. Browser and load tests are separate.
+
+Start a fresh instance as above for `python smoke_beamer.py`. The test requires the native Document Picture-in-Picture API. Use `HEADED=1 python smoke_beamer.py` on a graphical desktop. Verified in headless Chromium 158, including resizing and live updates with the originating tab suspended. Window stacking over PowerPoint, screen sharing and other operating systems were not verified.
 
 **Verification.** 21 pytest tests passed, including a process restart. Starlette warns about deprecated httpx TestClient support. The Chromium test exercised settings validation, cancellation, applying changes, restoring defaults, reconnecting and reloads for both roles, regular and GO ownership, tab isolation, role switching, an invalid token and login, joining, calling a speaker, starting the timer, reacting and withdrawing across all three views. A separate Uvicorn restart test signed out both roles. Mobile viewport tested, no physical phone. In the local benchmark with 20 entries, 100 connections, 25 reconnects and 30 reactions, delivery to all clients took a median 3.89 ms, p95 6.42 ms and maximum 7.99 ms. This was a single loopback measurement without TLS. Capacity will vary. All three YAML files passed Compose schema validation and Caddy 2.6.2 validated both Caddy configurations. Docker build, running Compose services, public certificates, hosted CI and a physical QR scan were not verified.

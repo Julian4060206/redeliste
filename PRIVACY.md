@@ -29,3 +29,7 @@ Eine deaktivierte Tagesordnung bleibt bis zum Leeren oder Prozessende im RAM. Di
 ## Konfigurationsdatei und Anmeldung
 
 Die Startdatei gehört auf den Docker-Host und wird unter /app/config.json schreibgeschützt eingebunden. Keine Zugangsdaten in das Image oder Versionsarchiv übernehmen. Die Browseranmeldung sendet das Passwort einmalig im JSON-Anfragekörper. HTTPS verwenden und auch am Proxy weder Anfragekörper noch Anmeldeheader aufzeichnen. Die Diagnose in der README zeigt die Titel und prüft lediglich, ob die Passwortfelder belegt sind.
+
+## Beamer im Vordergrund
+
+Das Bild-in-Bild-Fenster lädt die öffentliche Beameransicht derselben Instanz mit eigener WebSocket-Verbindung. Die Anwendung übergibt ihr keine Passwörter oder Sitzungstoken. Namen, Tagesordnung, QR-Code und Reaktionen können auch bei einem Wechsel der Anwendung sichtbar bleiben. Vor dem Teilen eines Bildschirms die Vorschau prüfen und das Overlay anschließend schließen.
