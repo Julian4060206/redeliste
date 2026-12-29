@@ -304,3 +304,34 @@ with TestClient(main.app, headers={"X-Admin-Token":"test-secret"}) as c:
                        env={**os.environ,"PYTHONPATH":str(root),"PYTHONDONTWRITEBYTECODE":"1"})
         assert path.read_bytes() == original
         assert {p.name for p in tmp_path.iterdir()} == {"static","config.json"}
+
+
+def test_running_clock_and_conflicts(client):
+    """Konkurrierende Änderungen dürfen den laufenden Beitrag nicht neu starten."""
+    join(client)
+    admin(client,"next")
+    admin(client,"start")
+    start = main.room.timer.started
+    previous = client.get(SETTINGS,headers=A).json()
+    headers = {**A, "If-Match": str(previous["revision"])}
+    response = client.patch(SETTINGS,headers=headers,json={"speech_seconds":1,"warning_seconds":30})
+    assert response.is_success
+    assert main.room.timer.started == start
+    current = snapshot(client)
+    assert current["timer"]["running"] and current["timer"]["seconds"] > 170
+    assert current["timer"]["warning"] == 30
+    assert client.post(SETTINGS+"/reset",headers=headers).status_code == 409
+    assert client.patch(SETTINGS,headers=headers,json={"title":"Veraltet"}).status_code == 409
+    assert client.get(SETTINGS,headers=A).json() == response.json()
+
+
+def test_cooldown_update(client):
+    def react():
+        return client.post("/api/reaction/flame",headers=U).status_code
+    assert react() == 200 and react() == 429
+    assert client.patch(SETTINGS,headers=A,json={"flame_cooldown_seconds":0}).is_success
+    assert react() == react() == 200
+    assert client.patch(SETTINGS,headers=A,json={"flames_enabled":False}).is_success
+    assert react() == 403
+    assert client.patch(SETTINGS,headers=A,json={"flames_enabled":True}).is_success
+    assert snapshot(client)["flames_60s"] == 0
