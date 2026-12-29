@@ -84,3 +84,17 @@ def test_long_cooldown(client, monkeypatch):
     assert snapshot(client)["flames_60s"] == 0 and react() == 429
     now = 90
     assert react() == 200
+
+
+# --- Moderation und optionale Funktionen ---
+def test_moderation(client):
+    """Prüft Aufrufen, Zurückstellen, Umbenennen und den Wechsel zum nächsten Beitrag."""
+    join(client)
+    join(client)
+    admin(client,"next")
+    admin(client,"skip")
+    admin(client,"rename",target_id=2,new_name="Test2")
+    first = snapshot(client)["list"][0]
+    assert first["active"] and first["name"] == "Test2"
+    admin(client,"next")
+    assert snapshot(client)["list"][0]["id"] == 1

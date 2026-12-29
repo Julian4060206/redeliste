@@ -296,8 +296,10 @@ async def admin_action(
     # Prüft die Berechtigung der Leitung vor jeder Änderung.
     require_admin_token(x_admin_token)
 
-    if action == "add" and not new_name:
+    if action in ("add", "rename") and not new_name:
         new_name = (await request.json()).get("name") if await request.body() else None
+    if action in ("add", "rename") and (not isinstance(new_name, str) or not new_name.strip()):
+        raise HTTPException(422, "Name fehlt")
     if action == "ping":
         return {"status": "ok"}
 
@@ -306,7 +308,27 @@ async def admin_action(
 
     elif action == "clear":
         room.queue.clear()
-        room.client_counter = 1
+
+    elif action == "rename":
+        for row in room.queue:
+            if row["id"] == target_id:
+                row["name"] = new_name.strip()
+                break
+        else:
+            raise HTTPException(404, "Eintrag fehlt")
+
+    # --- Nächsten Beitrag aufrufen oder aktuellen Beitrag zurückstellen ---
+    elif action in ("next", "skip") and room.queue:
+        active = next((p for p in room.queue if p["active"]), None)
+        if active or action == "skip":
+            # Ohne aktiven Beitrag bezieht sich das Zurückstellen auf den ersten Eintrag.
+            previous = active or room.queue[0]
+            room.queue.remove(previous)
+            if action == "skip":
+                previous["active"] = False
+                room.queue.append(previous)
+        if room.queue:
+            room.queue[0]["active"] = True
 
     elif action == "activate":
         for p in room.queue:
