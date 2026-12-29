@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 import secrets
 import sessions
 from settings import Settings, public_values
@@ -15,14 +16,29 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 # --- Konfiguration ---
-CONFIG_FILE = "config.json"
+APP_DIR = Path(__file__).resolve().parent
+# Im Container ist die eingebundene Datei Pflicht. Lokale Tests dürfen ohne Datei starten.
+CONFIG_FILE = Path(os.environ.get("REDELISTE_CONFIG", APP_DIR / "config.json"))
 
 
 def load_config():
-    """Liest die Konfiguration beim Start und verwendet ohne Datei die lokalen Testwerte."""
-    if os.path.exists(CONFIG_FILE):
-        with open(CONFIG_FILE, "r") as f:
-            return json.load(f)
+    """Liest die Startdatei einmalig, auch bei UTF-8-Dateien mit Byte Order Mark."""
+    try:
+        with CONFIG_FILE.open(encoding="utf-8-sig") as source:
+            values = json.load(source)
+    except FileNotFoundError:
+        if "REDELISTE_CONFIG" in os.environ or CONFIG_FILE.is_symlink():
+            raise RuntimeError("Konfigurationsdatei fehlt. Bitte den Dateimount prüfen.") from None
+    except (OSError, ValueError, RecursionError):
+        raise RuntimeError("Konfiguration nicht lesbar. Datei, Rechte und UTF-8-JSON prüfen.") from None
+    else:
+        if not isinstance(values, dict) or not all(
+            isinstance(values.get(key), str) and values[key] and
+            not any(c in values[key] for c in "\r\n")
+            for key in ("admin_password", "user_password") if key in values or key == "admin_password"
+        ):
+            raise RuntimeError("Konfiguration prüfen. Passwörter müssen nichtleere, einzeilige JSON-Zeichenketten sein.")
+        return values
     return {
         "title": "Redeliste",
         "admin_password": "admin",
@@ -125,8 +141,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 from fastapi.staticfiles import StaticFiles
-app.mount("/static", StaticFiles(directory="static"))
-templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory=APP_DIR / "static"))
+templates = Jinja2Templates(directory=APP_DIR / "templates")
 
 
 @app.get("/participant.svg")

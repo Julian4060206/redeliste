@@ -7,4 +7,9 @@ services:
     ports:
       - "5005:5005"
     volumes:
-      - ./config.json:/app/config.json
+      - type: bind
+        source: ./config.json
+        target: /app/config.json
+        read_only: true
+        bind:
+          create_host_path: false

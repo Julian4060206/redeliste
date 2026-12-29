@@ -153,10 +153,12 @@ with TestClient(main.app) as c:
 """
     root = Path(__file__).resolve().parent
     (tmp_path/"static").symlink_to(root/"static", target_is_directory=True)
+    path = tmp_path / "config.json"
+    path.write_text('{"admin_password":"admin","user_password":"user"}')
     for _ in range(2):
         subprocess.run([sys.executable,"-c",script],cwd=tmp_path,check=True,
-                       env={**os.environ,"PYTHONPATH":str(root)},timeout=10)
-    assert list(tmp_path.iterdir()) == [tmp_path/"static"]
+                       env={**os.environ,"PYTHONPATH":str(root),"REDELISTE_CONFIG":str(path)},timeout=10)
+    assert {p.name for p in tmp_path.iterdir()} == {"static", "config.json"}
 
 
 def test_sessions(client):
@@ -301,7 +303,7 @@ with TestClient(main.app, headers={"X-Admin-Token":"test-secret"}) as c:
 """
     for _ in range(2):
         subprocess.run([sys.executable,"-c",script],cwd=tmp_path,check=True,timeout=15,
-                       env={**os.environ,"PYTHONPATH":str(root),"PYTHONDONTWRITEBYTECODE":"1"})
+                       env={**os.environ,"PYTHONPATH":str(root),"REDELISTE_CONFIG":str(path),"PYTHONDONTWRITEBYTECODE":"1"})
         assert path.read_bytes() == original
         assert {p.name for p in tmp_path.iterdir()} == {"static","config.json"}
 
@@ -335,3 +337,24 @@ def test_cooldown_update(client):
     assert react() == 403
     assert client.patch(SETTINGS,headers=A,json={"flames_enabled":True}).is_success
     assert snapshot(client)["flames_60s"] == 0
+
+
+def test_required_config(tmp_path,monkeypatch):
+    """Ein fehlerhafter Mount darf niemals zum Start mit Testpasswörtern führen."""
+    path = tmp_path / "config.json"
+    monkeypatch.setenv("REDELISTE_CONFIG",str(path))
+    monkeypatch.setattr(main,"CONFIG_FILE",path)
+    with pytest.raises(RuntimeError):
+        main.load_config()
+    path.mkdir()
+    with pytest.raises(RuntimeError):
+        main.load_config()
+    path.rmdir()
+    for raw in ('{"admin_password":"test-intern",', '["test-intern"]',
+                '{"admin_password":"test-intern","user_password":42}'):
+        path.write_text(raw)
+        with pytest.raises(RuntimeError) as exc:
+            main.load_config()
+        assert "test-intern" not in str(exc.value)
+    path.write_text('{"admin_password":"test-intern","title":"Änderung"}',encoding="utf-8-sig")
+    assert main.load_config()["title"] == "Änderung"

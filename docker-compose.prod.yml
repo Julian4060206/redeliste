@@ -7,7 +7,12 @@ services:
     logging: {driver: "none"}
     # Keine Ports freigegeben, Caddy regelt das intern
     volumes:
-      - ./config.json:/app/config.json
+      - type: bind
+        source: ./config.json
+        target: /app/config.json
+        read_only: true
+        bind:
+          create_host_path: false
 
   caddy:
     image: caddy:2-alpine
