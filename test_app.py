@@ -202,3 +202,105 @@ def test_session_expiry_restart(client):
     key = start()
     importlib.reload(main)
     assert client.get("/api/session/admin",headers={"X-Session":key}).status_code == 401
+
+
+# --- Öffentliche Einstellungen und Rechte der Leitung ---
+SETTINGS = "/api/admin/settings"
+
+
+def test_settings_access(client):
+    """Weder fremde Rollen noch fehlerhafte Anfragen dürfen Geheimnisse offenlegen."""
+    main.config.update(admin_password="privat-A", user_password="privat-U", extra="privat-X")
+    for role, password in [("user", "privat-U"), ("admin", "privat-A")]:
+        key = client.post("/api/session/"+role, headers={"X-Password": password}).json()["token"]
+        headers = {"X-Admin-Token": key}
+        for method, suffix, body in [("GET", "", None), ("PATCH", "", {"title":"Test"}),
+                                     ("POST", "/reset", None)]:
+            res = client.request(method, SETTINGS+suffix, headers=headers, json=body)
+            assert res.status_code == (200 if role == "admin" else 401)
+            assert "privat-" not in res.text and "password" not in res.text
+    for field in ("admin_password","user_password","extra"):
+        res = client.patch(SETTINGS, headers=headers, json={field:"privat-X"})
+        assert res.status_code == 422 and "privat-" not in res.text
+    assert client.patch(SETTINGS,json={"title":"X"}).status_code == 401
+    assert "privat-" not in str(snapshot(client))
+    for path in ("/", "/admin", "/beamer"):
+        assert "privat-" not in client.get(path).text
+
+
+def test_settings_validation(client):
+    before = snapshot(client)
+    for invalid in ({"timer_enabled":1}, {"go_seconds":True}, {"go_seconds":1.5},
+                    {"speech_seconds":"10"}, {"warning_seconds":-1}, {"speech_seconds":0},
+                    {"flame_cooldown_seconds":86401}, {"agenda_enabled":"false"},
+                    {"title":"  "}, {"title":"a"*121}, {"unknown":False}):
+        response = client.patch(SETTINGS,headers=A,json={"title":"Neu",**invalid})
+        assert response.status_code == 422
+    for url in ("javascript:x","https://","https://a:b@host","http://x:99999","https://a b",
+                "https://x/?key=1","https://x/#test","https://-foo.org","https://x\\evil"):
+        assert client.patch(SETTINGS,headers=A,json={"participant_url":url}).status_code == 422
+    assert snapshot(client) == before
+    assert client.patch(SETTINGS,headers={**A,"If-Match":"1"},json={"title":"X"}).status_code == 409
+
+
+def test_live_settings(client):
+    """Ein vollständiger Stand enthält neue Werte und die unveränderte Warteschlange."""
+    join(client)
+    admin(client,"next")
+    admin(client,"start")
+    client.post("/api/reaction/flame",headers=U)
+    with client.websocket_connect("/ws?compact=1") as ws:
+        first = ws.receive_json()
+        data = dict(title="Test 2", speech_seconds=25, go_seconds=12, warning_seconds=7,
+                    flame_cooldown_seconds=1.5, participant_url="https://example.org/",
+                    agenda_enabled=True, flames_enabled=False, timer_enabled=False)
+        assert client.patch(SETTINGS,headers=A,json=data).is_success
+        changed = ws.receive_json()
+        assert changed["list"] == first["list"] and changed["settings"] == data
+        assert changed["timer"] is None and not changed["flames_60s"]
+    assert client.get("/participant.svg").is_success
+    client.post("/api/admin/action?action=agenda",headers=A,json={"name":"Testpunkt"})
+    client.patch(SETTINGS,headers=A,json={"agenda_enabled":False,"timer_enabled":True})
+    state = snapshot(client)
+    assert not state["agenda"] and not state["timer"]["running"]
+    assert state["timer"]["seconds"] > 170 and state["timer"]["warning"] == 7
+    admin(client,"reset")
+    assert snapshot(client)["timer"]["seconds"] == 180
+    client.patch(SETTINGS,headers=A,json={"agenda_enabled":True,"flames_enabled":True})
+    assert snapshot(client)["agenda"] == "Testpunkt"
+    join(client,True)
+    admin(client,"next")
+    assert snapshot(client)["timer"]["seconds"] == 12
+    join(client)
+    admin(client,"next")
+    assert snapshot(client)["timer"]["seconds"] == 25
+
+
+def test_settings_process(tmp_path):
+    """Echte Neustarts lesen nur die unveränderte Datei, auch mit älterer Konfiguration."""
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parent
+    (tmp_path/"static").symlink_to(root/"static", target_is_directory=True)
+    path = tmp_path/"config.json"
+    original = b'{"title":"Start","admin_password":"test-secret","speech_seconds":93}'
+    path.write_bytes(original)
+    script = """
+from fastapi.testclient import TestClient
+import main
+with TestClient(main.app, headers={"X-Admin-Token":"test-secret"}) as c:
+    url = "/api/admin/settings"
+    initial = c.get(url).json()["settings"]
+    assert initial["title"] == "Start" and initial["speech_seconds"] == 93
+    assert initial["go_seconds"] == 60
+    assert c.patch(url,json={"title":"Test"}).is_success
+    assert c.post(url+"/reset").json()["settings"] == initial
+    assert c.patch(url,json={"title":"Nur im RAM"}).is_success
+"""
+    for _ in range(2):
+        subprocess.run([sys.executable,"-c",script],cwd=tmp_path,check=True,timeout=15,
+                       env={**os.environ,"PYTHONPATH":str(root),"PYTHONDONTWRITEBYTECODE":"1"})
+        assert path.read_bytes() == original
+        assert {p.name for p in tmp_path.iterdir()} == {"static","config.json"}

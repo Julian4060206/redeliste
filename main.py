@@ -3,6 +3,8 @@ import json
 import os
 import secrets
 import sessions
+from settings import Settings, public_values
+from pydantic import ValidationError
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -47,6 +49,15 @@ room = AppState()
 INSTANCE = secrets.token_hex(12)
 FLAME_WINDOW_SECONDS = 60.0
 FLAME_COOLDOWN_SECONDS = get_flame_cooldown_seconds(config)
+# Die Startwerte bleiben von allen späteren Änderungen getrennt.
+config["flame_cooldown_seconds"] = FLAME_COOLDOWN_SECONDS
+try:
+    START_SETTINGS = Settings(**public_values(config))
+except ValidationError:
+    raise RuntimeError("Öffentliche Startkonfiguration ungültig. Bitte config.json prüfen.") from None
+config.update(START_SETTINGS.model_dump())
+
+
 def prune_and_count_flames(now: Optional[float] = None) -> int:
     """Entfernt Zeitstempel älter als 60 Sekunden und gibt die aktuelle Anzahl zurück."""
     if now is None:
@@ -71,7 +82,9 @@ def snapshot(flame_pulse=False, reaction=False):
     if reaction:
         return dict(flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
     timer = room.timer.sync(room.queue, config, time.monotonic())
-    return dict(instance=INSTANCE, agenda=room.agenda, timer=timer, list=public_list_state(), is_frozen=room.is_frozen,
+    return dict(instance=INSTANCE, settings=public_values(config), revision=room.settings_revision,
+                agenda=room.agenda if config.get("agenda_enabled") else "",
+                timer=timer, list=public_list_state(), is_frozen=room.is_frozen,
                 flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
 
 
@@ -114,11 +127,6 @@ app = FastAPI(lifespan=lifespan)
 from fastapi.staticfiles import StaticFiles
 app.mount("/static", StaticFiles(directory="static"))
 templates = Jinja2Templates(directory="templates")
-templates.env.globals.update(
-    agenda_enabled=config.get("agenda_enabled", False),
-    flames_enabled=config.get("flames_enabled", True),
-    qr_enabled=bool(config.get("participant_url")),
-)
 
 
 @app.get("/participant.svg")
@@ -208,7 +216,7 @@ async def get_beamer(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="beamer.html",
-        context={"request": request, "title": "Beamer-Ansicht"},
+        context={"request": request, "title": config["title"]},
     )
 
 
@@ -375,10 +383,14 @@ async def admin_action(
         if not room.timer.sync(room.queue, config, time.monotonic(), action):
             raise HTTPException(409, "Kein aktiver Beitrag")
 
-    elif action == "agenda" and config.get("agenda_enabled"):
+    elif action == "agenda":
+        if not config.get("agenda_enabled"):
+            raise HTTPException(409, "Tagesordnung ist deaktiviert")
         title = (await request.json()).get("name")
         if not isinstance(title, str) or len(title) > 160:
             raise HTTPException(422)
+        if not config.get("agenda_enabled"):
+            raise HTTPException(409, "Tagesordnung ist deaktiviert")
         room.agenda = title.strip()
 
     elif action == "toggle_freeze":
@@ -463,3 +475,61 @@ async def privacy_headers(request, call_next):
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
+
+
+# --- Einstellungen der laufenden Veranstaltung ---
+@app.get("/api/admin/settings")
+async def get_settings(x_admin_token: Optional[str] = Header(None)):
+    require_admin_token(x_admin_token)
+    return {"settings": public_values(config), "revision": room.settings_revision}
+
+
+@app.patch("/api/admin/settings")
+@app.post("/api/admin/settings/reset")
+async def edit_settings(request: Request, x_admin_token: Optional[str] = Header(None),
+                        if_match: Optional[str] = Header(None)):
+    """Prüft den gesamten Entwurf vor der ersten Änderung. Keine Eingabewerte in Fehlern."""
+    global FLAME_COOLDOWN_SECONDS
+    require_admin_token(x_admin_token)
+    raw = await request.body()
+    require_admin_token(x_admin_token)
+    if if_match is not None and if_match != str(room.settings_revision):
+        raise HTTPException(409, "Einstellungen wurden geändert. Bitte erneut öffnen.")
+    if request.method == "POST":
+        if raw:
+            raise HTTPException(422, "Zurücksetzen erwartet keine Eingaben.")
+        candidate = START_SETTINGS
+    else:
+        try:
+            changes = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise HTTPException(422, "Ungültiges JSON.") from None
+        if not isinstance(changes, dict) or not changes or not changes.keys() <= Settings.model_fields.keys():
+            raise HTTPException(422, "Unbekannte oder fehlende Einstellungen.")
+        try:
+            candidate = Settings(**(public_values(config) | changes))
+        except ValidationError as error:
+            field = error.errors(include_input=False)[0]["loc"][0]
+            detail = {
+                "title": "Titel mit 1 bis 120 druckbaren Zeichen eingeben.",
+                "participant_url": "Vollständige HTTP(S)-Adresse ohne Zugangsdaten, Parameter oder Fragment eingeben.",
+                "speech_seconds": "Reguläre Redezeit von 1 bis 86400 Sekunden eingeben.",
+                "go_seconds": "GO-Zeit von 1 bis 86400 Sekunden eingeben.",
+                "warning_seconds": "Warnschwelle von 0 bis 86400 Sekunden eingeben.",
+                "flame_cooldown_seconds": "Sperrfrist von 0 bis 86400 Sekunden eingeben.",
+            }.get(field, "Schalter müssen wahr oder falsch sein.")
+            raise HTTPException(422, detail) from None
+
+    # Bis zum Versand liegt kein await zwischen Prüfung und Übernahme.
+    if not candidate.flames_enabled:
+        room.flame_timestamps.clear()
+        room.last_flame_count = 0
+    if not candidate.flames_enabled or candidate.flame_cooldown_seconds != FLAME_COOLDOWN_SECONDS:
+        room.last_flame_by_client.clear()
+    FLAME_COOLDOWN_SECONDS = candidate.flame_cooldown_seconds
+    config.update(candidate.model_dump())
+    room.timer.sync(room.queue, config, time.monotonic())
+    room.settings_revision += 1
+    revision = room.settings_revision
+    await manager.broadcast()
+    return {"settings": candidate.model_dump(), "revision": revision}
