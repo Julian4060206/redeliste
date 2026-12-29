@@ -25,3 +25,7 @@ Nur die Leitung darf die Einstellungen über die Verwaltungs-API lesen, ändern 
 Der Server übernimmt ausschließlich geprüfte Werte im RAM. Weder die Konfigurationsdatei noch Browser-Speicher werden zur Ablage der Änderungen verwendet. Zurücksetzen verwendet die beim Prozessstart geladenen Werte. Ein Neustart verwirft alle Online-Änderungen. Der Einstellungsdialog und die zugehörigen Antworten enthalten keine Passwortfelder. Fehlermeldungen der Einstellungs-API geben eingereichte Werte nicht wieder.
 
 Eine deaktivierte Tagesordnung bleibt bis zum Leeren oder Prozessende im RAM. Die Uhr pausiert beim Ausblenden. Das Abschalten der Flammen entfernt die Zeitstempel der Reaktionen und die zugehörigen Sperrfristen.
+
+## Konfigurationsdatei und Anmeldung
+
+Die Startdatei gehört auf den Docker-Host und wird unter /app/config.json schreibgeschützt eingebunden. Keine Zugangsdaten in das Image oder Versionsarchiv übernehmen. Die Browseranmeldung sendet das Passwort einmalig im JSON-Anfragekörper. HTTPS verwenden und auch am Proxy weder Anfragekörper noch Anmeldeheader aufzeichnen. Die Diagnose in der README zeigt die Titel und prüft lediglich, ob die Passwortfelder belegt sind.

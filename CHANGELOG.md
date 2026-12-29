@@ -1,6 +1,12 @@
 # Redeliste Live
 
-Änderungen gegenüber der gemeinsamen Basis `6cee832`. Den Verlauf zeigt `git log --reverse --oneline 6cee832..redeliste-einstellungen`.
+Änderungen gegenüber der gemeinsamen Basis `6cee832`. Den Verlauf zeigt `git log --reverse --oneline 6cee832..redeliste-start`.
+
+## Konfiguration und Anmeldung beim Start
+
+- Der Container verlangt die zur Laufzeit eingebundene Konfigurationsdatei. Compose bindet sie schreibgeschützt ein und erstellt bei fehlendem Quellpfad kein Verzeichnis. Die Datei bleibt außerhalb des Images.
+- UTF-8 mit und ohne BOM wird unterstützt. Die Browseranmeldung überträgt das Passwort als JSON, auch bei Unicode und Leerzeichen. Die bisherige Anmeldung per Header bleibt verfügbar.
+- Ein zusätzlicher Chromium-Test prüft eigene Titel und beide Zugänge vor und nach einem Prozesswechsel. Die Anleitung beschreibt die Mount-Prüfung ohne Ausgabe der Zugangsdaten.
 
 ## Einstellungen während der Veranstaltung
 
@@ -25,6 +31,6 @@
 ## Betrieb und Tests
 
 - Tailwind CSS und SortableJS liegen lokal bei. Python-Abhängigkeiten und npm-Lockdatei sind festgelegt. Die CI führt pytest und den Docker-Build aus.
-- 16 automatisierte Tests und der Chromium-Test bestanden. Geprüft wurden unter anderem Rollenwechsel, Neuladen und Besitzzuordnung. Ein zusätzlicher Test mit zwei offenen Tabs bestätigte die Invalidierung beim Prozessneustart.
+- 21 automatisierte Tests und der Chromium-Test bestanden. Geprüft wurden unter anderem Rollenwechsel, Neuladen und Besitzzuordnung. Ein zusätzlicher Test mit zwei offenen Tabs bestätigte die Invalidierung beim Prozessneustart.
 - Lokaler Lasttest mit 20 Meldungen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen. Die Zustellung an alle Clients dauerte im Median 3,89 ms, im 95. Perzentil 6,42 ms und maximal 7,99 ms. Messung auf Loopback ohne TLS.
 - Compose-Schema und Caddy-Konfigurationen wurden geprüft. Docker-Laufzeit, externe CI, öffentliche Zertifikate, physischer QR-Scan und ein echtes Mobilgerät wurden nicht getestet.

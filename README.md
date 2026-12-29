@@ -36,10 +36,10 @@ Nur Rolle und Token liegen in `sessionStorage`. Browser können diesen Speicher 
 
 ## Installation und Start
 
-Die Befehle verwenden eine POSIX-Shell, Docker mit Compose v2 und für das Bundle Git. Nutze den lokalen Stand `redeliste-einstellungen`. Entpacke das ZIP und öffne den Projektordner oder klone das Bundle aus dessen Verzeichnis.
+Die Befehle verwenden eine POSIX-Shell, Docker mit Compose v2 und für das Bundle Git. Nutze den lokalen Stand `redeliste-start`. Entpacke das ZIP und öffne den Projektordner oder klone das Bundle aus dessen Verzeichnis.
 
 ```sh
-git clone -b redeliste-einstellungen redeliste-einstellungen.bundle redeliste
+git clone -b redeliste-start redeliste-start.bundle redeliste
 cd redeliste
 docker compose version
 ```
@@ -50,7 +50,7 @@ Für A und B im Projektordner eine Konfiguration anlegen. Vorhandene Dateien ble
 test -f config.json || cp config.example.json config.json
 ```
 
-Bearbeite `config.json` vor dem Start. Ersetze beide Platzhalter durch unterschiedliche starke Passwörter aus druckbaren ASCII-Zeichen für die HTTP-Header. Schütze die Datei vor fremdem Zugriff und halte sie aus Git heraus. Ohne Datei nutzt der direkte Python-Start die unsicheren Testwerte `admin` und `user`. Docker benötigt die Datei vor dem Einbinden.
+Bearbeite `config.json` vor dem Start. Ersetze beide Platzhalter durch unterschiedliche starke Passwörter als einzeilige JSON-Zeichenketten. Die Browseranmeldung unterstützt Unicode und übernimmt Leerzeichen exakt. Schütze die Datei vor fremdem Zugriff und halte sie aus Git heraus. Ohne Datei nutzt der direkte Python-Start die unsicheren Testwerte `admin` und `user`. Docker benötigt die Datei vor dem Einbinden.
 
 ```json
 {
@@ -80,7 +80,7 @@ Bearbeite `config.json` vor dem Start. Ersetze beide Platzhalter durch unterschi
 | `participant_url` | Leer deaktiviert den QR-Code. Vollständige erreichbare Adresse wie `https://liste.example.org/` ohne Passwörter oder Tokens eintragen. Der Server erzeugt das SVG lokal. |
 | `agenda_enabled` | Standardmäßig aus, `true` erlaubt den aktuellen Tagesordnungspunkt |
 
-Die neuen Felder sind optional. Verwende JSON-Zahlen und boolesche Werte ohne Anführungszeichen. `python3 -m json.tool config.json >/dev/null` prüft die Syntax. Änderungen an der Datei greifen beim nächsten Prozessstart.
+Die neuen Felder sind optional. Verwende JSON-Zahlen und boolesche Werte ohne Anführungszeichen. `python3 -c 'import json; json.load(open("config.json", encoding="utf-8-sig"))'` prüft die Syntax. Änderungen an der Datei greifen beim nächsten Prozessstart.
 
 ### Einstellungen im laufenden Betrieb
 
@@ -154,13 +154,23 @@ services:
     restart: unless-stopped
     logging: {driver: "none"}
     volumes:
-      - ../groups/config-a.json:/app/config.json:ro
+      - type: bind
+        source: ../groups/config-a.json
+        target: /app/config.json
+        read_only: true
+        bind:
+          create_host_path: false
   group-b:
     build: .
     restart: unless-stopped
     logging: {driver: "none"}
     volumes:
-      - ../groups/config-b.json:/app/config.json:ro
+      - type: bind
+        source: ../groups/config-b.json
+        target: /app/config.json
+        read_only: true
+        bind:
+          create_host_path: false
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -210,8 +220,8 @@ docker compose -f compose.multi.yaml ps
 
 ```sh
 git status --short
-git bundle verify ../redeliste-einstellungen.bundle
-git fetch ../redeliste-einstellungen.bundle redeliste-einstellungen
+git bundle verify ../redeliste-start.bundle
+git fetch ../redeliste-start.bundle redeliste-start
 git log --oneline HEAD..FETCH_HEAD
 git merge --ff-only FETCH_HEAD
 ```
@@ -228,7 +238,71 @@ docker compose -f "$file" ps
 
 Bei einem reinen Konfigurationswechsel genügt nach der Prüfung `docker compose -f "$file" up -d --force-recreate`. Danach Anmeldung, Beamer, WebSocket-Status und Testmeldung kontrollieren. Eine frühere Codeversion kann neu gebaut werden, der bisherige Veranstaltungszustand bleibt verloren.
 
+### Diagnose bei falschem Titel oder abgelehnter Anmeldung
+
+Die Anwendung liest die Datei einmal beim Prozessstart. Docker erwartet über `REDELISTE_CONFIG` die Datei `/app/config.json`. Sie wird zur Laufzeit eingebunden. `.dockerignore` hält sie aus dem Image heraus. Ein Build allein ersetzt keinen laufenden Container. Beim direkten Start wird die Datei neben `main.py` gesucht. Für einen anderen Pfad `REDELISTE_CONFIG` auf eine absolute Datei setzen. JSON als UTF-8 mit oder ohne BOM speichern.
+
+Im bisherigen Projektordner die ersten beiden Zeilen anpassen. A verwendet die gezeigten Werte, B verwendet `file=docker-compose.prod.yml` und `service=redeliste`, C verwendet `file=compose.multi.yaml` und etwa `service=group-a`. Bei älteren Installationen die tatsächlich verwendeten Namen und denselben Compose-Projektnamen verwenden. `docker compose -f "$file" config --services` zeigt Dienstnamen. Die Prüfung benötigt einen laufenden Anwendungscontainer und gibt keine Passwortwerte aus.
+
+```sh
+file=docker-compose.yml
+service=redeliste
+docker compose -f "$file" config -q
+docker compose -f "$file" ps -a
+id=$(docker compose -f "$file" ps -a -q "$service")
+docker inspect --format '{{.Image}} {{.State.StartedAt}} {{.Config.WorkingDir}} {{range .Mounts}}{{if eq .Destination "/app/config.json"}}{{.Source}} -> {{.Destination}}{{end}}{{end}}' "$id"
+docker compose -f "$file" exec -T "$service" python - <<'PY'
+from pathlib import Path
+from json import loads
+from urllib.request import build_opener, ProxyHandler
+from html.parser import HTMLParser
+
+class Title(HTMLParser):
+    active = False
+    text = ""
+    def handle_starttag(self, tag, attrs):
+        self.active = tag == "title"
+    def handle_endtag(self, tag):
+        self.active = False
+    def handle_data(self, data):
+        if self.active:
+            self.text += data
+
+path = Path("/app/config.json")
+print("file:", path.is_file())
+try:
+    values = loads(path.read_text(encoding="utf-8-sig"))
+    assert isinstance(values, dict)
+    print("title:", repr(values.get("title")) if isinstance(values.get("title"), str) else "-")
+    for role in ("user", "admin"):
+        value = values.get(role + "_password")
+        print(role, "configured:", isinstance(value, str) and bool(value))
+except (OSError, ValueError, AssertionError):
+    raise SystemExit("config.json: invalid or inaccessible")
+client = build_opener(ProxyHandler({}))
+with client.open("http://127.0.0.1:5005/", timeout=5) as response:
+    page = Title()
+    html = response.read().decode()
+    page.feed(html)
+    print("live title:", repr(page.text))
+    print("session.js v2:", "/static/session.js?v=2" in html)
+PY
+```
+
+- Fehlender oder falscher Mount: Datei auf dem Docker-Host und Pfad relativ zur Compose-Datei prüfen. Bisherige Gruppendateien wie `./config_gruppe1.json` können weiterhin auf `/app/config.json` zeigen.
+- Falscher Dateititel: falsche Datei oder veralteter Einzeldatei-Mount nach Ersetzen durch einen Editor. Korrekter Dateititel, aber anderer Live-Titel: Online-Änderung oder älterer Prozess. Zurücksetzen im Dialog verwendet nur die beim Start gelesenen Werte.
+- Intern richtig, extern falsch: Domain, Caddy-Ziel, Gruppenzuordnung, Proxy-Cache und privaten Browser-Tab prüfen. Diese Version lädt `session.js?v=2`. Nur Anmeldepfad und HTTP-Status prüfen. Auch ein Proxy kann 401 senden. 404/405 deutet auf Pfad oder Versionsmix. Keine Header, Anfragedaten, HAR-Dateien oder vollständigen Konfigurationen weitergeben.
+- Bei Startproblemen zuerst nur bis einschließlich `docker inspect` prüfen. Mit `docker compose -f "$file" run --rm --no-deps "$service" python -c 'import main; print("OK")'` lässt sich die Konfiguration in einem neuen Container testen. Compose verwirft Containerlogs.
+
+**Nur außerhalb einer Veranstaltung** den betroffenen Dienst mit den oben gesetzten Variablen neu erstellen. Alle Sitzungsdaten dieser Liste gehen verloren. Beim reinen Dateiwechsel kann `--build` entfallen.
+
+```sh
+docker compose -f "$file" up -d --build --force-recreate --no-deps "$service"
+```
+
 ## Entwicklung, Tests und CI
+
+Nach Installation von Playwright und Chromium prüft `python smoke_config.py` ohne externen Testserver zwei eigene lokale Starts, beide Rollen, UTF-8, F5 und einen geänderten Titel. Es verwendet ausschließlich temporäre Testdateien.
 
 Python 3.12 im Projektordner verwenden. Die Tests laufen ohne gestarteten Server. Für alle Prüfungen eine saubere Testkopie ohne produktive `config.json` verwenden.
 
@@ -259,7 +333,7 @@ Danach Terminal 1 mit Strg+C stoppen, den Server frisch starten und in Terminal 
 
 Für Änderungen an Tailwind-Klassen oder CSS mit Node.js und npm `npm ci && sh build.sh` ausführen. Die erzeugten Dateien in `static/` mitprüfen. Der Workflow [Tests](.github/workflows/test.yml) installiert auf Ubuntu die Python-Abhängigkeiten, führt pytest und `docker build .` bei Push und Pull Request aus. Browser- und Lasttests laufen separat.
 
-**Prüfstand.** 16 pytest-Tests bestanden, einschließlich Prozessneustart. Starlette warnt vor dem auslaufenden httpx-Testclient. Der Chromium-Test prüfte den Einstellungsdialog, Fehler, Abbrechen, Übernehmen, Zurücksetzen, Live-Neuverbindung und F5 für beide Rollen, eigene GO- und normale Meldung, Tabtrennung, Rollenwechsel, ungültigen Token sowie Anmeldung, Meldung, Aufruf, Uhr, Flamme und Rücknahme über alle drei Ansichten. Der separate Neustarttest mit Uvicorn meldete beide Rollen ab. Mobile Fensterbreite getestet, kein physisches Handy. Bei der lokalen Messung mit 20 Einträgen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen betrug der Median 3,89 ms, p95 6,42 ms und das Maximum 7,99 ms bis zum Empfang durch alle. Einzelmessung auf Loopback ohne TLS. Kein Kapazitätsversprechen. Die drei YAML-Dateien wurden gegen das Compose-Schema geprüft und beide Caddy-Konfigurationen mit Caddy 2.6.2 validiert. Docker-Build, laufendes Compose, öffentliche Zertifikate, externe CI und physischer QR-Scan wurden nicht geprüft.
+**Prüfstand.** 21 pytest-Tests bestanden, einschließlich Prozessneustart. Starlette warnt vor dem auslaufenden httpx-Testclient. Der Chromium-Test prüfte den Einstellungsdialog, Fehler, Abbrechen, Übernehmen, Zurücksetzen, Live-Neuverbindung und F5 für beide Rollen, eigene GO- und normale Meldung, Tabtrennung, Rollenwechsel, ungültigen Token sowie Anmeldung, Meldung, Aufruf, Uhr, Flamme und Rücknahme über alle drei Ansichten. Der separate Neustarttest mit Uvicorn meldete beide Rollen ab. Mobile Fensterbreite getestet, kein physisches Handy. Bei der lokalen Messung mit 20 Einträgen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen betrug der Median 3,89 ms, p95 6,42 ms und das Maximum 7,99 ms bis zum Empfang durch alle. Einzelmessung auf Loopback ohne TLS. Kein Kapazitätsversprechen. Die drei YAML-Dateien wurden gegen das Compose-Schema geprüft und beide Caddy-Konfigurationen mit Caddy 2.6.2 validiert. Docker-Build, laufendes Compose, öffentliche Zertifikate, externe CI und physischer QR-Scan wurden nicht geprüft.
 
 ---
 
@@ -301,10 +375,10 @@ Only the role and token enter `sessionStorage`. Browsers can copy this storage w
 
 ## Installation and setup
 
-These commands assume a POSIX shell, Docker with Compose v2 and Git for bundle users. Use the local `redeliste-einstellungen` release. Extract the ZIP and enter the project directory or run the following from the directory containing the bundle.
+These commands assume a POSIX shell, Docker with Compose v2 and Git for bundle users. Use the local `redeliste-start` release. Extract the ZIP and enter the project directory or run the following from the directory containing the bundle.
 
 ```sh
-git clone -b redeliste-einstellungen redeliste-einstellungen.bundle redeliste
+git clone -b redeliste-start redeliste-start.bundle redeliste
 cd redeliste
 docker compose version
 ```
@@ -315,7 +389,7 @@ For A and B, create the configuration in the project directory. This preserves a
 test -f config.json || cp config.example.json config.json
 ```
 
-Edit `config.json` before starting. Replace both placeholders with distinct strong passwords using printable ASCII characters for HTTP headers. Restrict file permissions and keep secrets out of Git. Without the file, direct Python execution uses insecure test defaults `admin` and `user`. Docker needs the file before mounting it.
+Edit `config.json` before starting. Replace both placeholders with distinct strong passwords as single-line JSON strings. Browser login supports Unicode and preserves spaces. Restrict file permissions and keep secrets out of Git. Without the file, direct Python execution uses insecure test defaults `admin` and `user`. Docker needs the file before mounting it.
 
 ```json
 {
@@ -345,7 +419,7 @@ Edit `config.json` before starting. Replace both placeholders with distinct stro
 | `participant_url` | Empty disables QR. Enter a reachable full address such as `https://list.example.org/` without credentials or tokens. The server generates the SVG locally. |
 | `agenda_enabled` | Off by default, `true` enables the current agenda item |
 
-The added fields are optional. Use unquoted JSON numbers and booleans. Check syntax with `python3 -m json.tool config.json >/dev/null`. Changes to the file take effect at process startup.
+The added fields are optional. Use unquoted JSON numbers and booleans. Check syntax with `python3 -c 'import json; json.load(open("config.json", encoding="utf-8-sig"))'`. Changes to the file take effect at process startup.
 
 ### Live settings
 
@@ -419,13 +493,23 @@ services:
     restart: unless-stopped
     logging: {driver: "none"}
     volumes:
-      - ../groups/config-a.json:/app/config.json:ro
+      - type: bind
+        source: ../groups/config-a.json
+        target: /app/config.json
+        read_only: true
+        bind:
+          create_host_path: false
   group-b:
     build: .
     restart: unless-stopped
     logging: {driver: "none"}
     volumes:
-      - ../groups/config-b.json:/app/config.json:ro
+      - type: bind
+        source: ../groups/config-b.json
+        target: /app/config.json
+        read_only: true
+        bind:
+          create_host_path: false
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -475,8 +559,8 @@ docker compose -f compose.multi.yaml ps
 
 ```sh
 git status --short
-git bundle verify ../redeliste-einstellungen.bundle
-git fetch ../redeliste-einstellungen.bundle redeliste-einstellungen
+git bundle verify ../redeliste-start.bundle
+git fetch ../redeliste-start.bundle redeliste-start
 git log --oneline HEAD..FETCH_HEAD
 git merge --ff-only FETCH_HEAD
 ```
@@ -493,7 +577,71 @@ docker compose -f "$file" ps
 
 After a configuration-only change, validate and run `docker compose -f "$file" up -d --force-recreate`. Check login, projector, WebSocket status and a sample request. Rebuilding an older release cannot recover a previous meeting.
 
+### Troubleshooting a stale title or rejected login
+
+Startup reads the file once. Docker requires `/app/config.json` via `REDELISTE_CONFIG`. The file is mounted at runtime. `.dockerignore` excludes it from the image. Building alone does not replace a running container. Direct execution looks next to `main.py`. Set `REDELISTE_CONFIG` to an absolute path for another location. Save UTF-8 JSON with or without a BOM.
+
+From your existing project directory adjust the first two lines below. A uses the values shown, B uses `file=docker-compose.prod.yml` with `service=redeliste`, C uses `file=compose.multi.yaml` with e.g. `service=group-a`. For customized or older deployments use the actual file, service and Compose project name. List services with `docker compose -f "$file" config --services`. The check requires a running application container and prints no password values.
+
+```sh
+file=docker-compose.yml
+service=redeliste
+docker compose -f "$file" config -q
+docker compose -f "$file" ps -a
+id=$(docker compose -f "$file" ps -a -q "$service")
+docker inspect --format '{{.Image}} {{.State.StartedAt}} {{.Config.WorkingDir}} {{range .Mounts}}{{if eq .Destination "/app/config.json"}}{{.Source}} -> {{.Destination}}{{end}}{{end}}' "$id"
+docker compose -f "$file" exec -T "$service" python - <<'PY'
+from pathlib import Path
+from json import loads
+from urllib.request import build_opener, ProxyHandler
+from html.parser import HTMLParser
+
+class Title(HTMLParser):
+    active = False
+    text = ""
+    def handle_starttag(self, tag, attrs):
+        self.active = tag == "title"
+    def handle_endtag(self, tag):
+        self.active = False
+    def handle_data(self, data):
+        if self.active:
+            self.text += data
+
+path = Path("/app/config.json")
+print("file:", path.is_file())
+try:
+    values = loads(path.read_text(encoding="utf-8-sig"))
+    assert isinstance(values, dict)
+    print("title:", repr(values.get("title")) if isinstance(values.get("title"), str) else "-")
+    for role in ("user", "admin"):
+        value = values.get(role + "_password")
+        print(role, "configured:", isinstance(value, str) and bool(value))
+except (OSError, ValueError, AssertionError):
+    raise SystemExit("config.json: invalid or inaccessible")
+client = build_opener(ProxyHandler({}))
+with client.open("http://127.0.0.1:5005/", timeout=5) as response:
+    page = Title()
+    html = response.read().decode()
+    page.feed(html)
+    print("live title:", repr(page.text))
+    print("session.js v2:", "/static/session.js?v=2" in html)
+PY
+```
+
+- Missing or wrong mount source: check the file on the Docker host and paths relative to the Compose file. Existing group files such as `./config_group1.json` can still mount directly at `/app/config.json`.
+- Wrong file title: check for a different file or stale single-file mount after an editor replaced it. Correct file title but different live title: check for a runtime override or an older process. Restoring defaults uses the startup values only.
+- Correct internal title but wrong external title: check the domain, Caddy upstream, group routing, proxy cache and a private browser tab. This version uses `session.js?v=2`. Inspect only the login path and HTTP status. A proxy can also return 401. A 404/405 suggests routing or version mismatch. Never share headers, request bodies, HAR files or full configuration dumps.
+- If the service cannot start, run the first part through `docker inspect`. Test the configuration in a new container with `docker compose -f "$file" run --rm --no-deps "$service" python -c 'import main; print("OK")'`. The Compose files discard container logs.
+
+**Between meetings only**, recreate the affected service with the variables above. This discards all session data for that list. Omit `--build` for configuration-only changes.
+
+```sh
+docker compose -f "$file" up -d --build --force-recreate --no-deps "$service"
+```
+
 ## Development, tests and CI
+
+With Playwright and Chromium installed, `python smoke_config.py` runs two isolated local starts and checks both roles, UTF-8, reload and a changed title. It uses temporary test files only and needs no external test server.
 
 Use Python 3.12 in the project directory. Unit and integration tests in pytest run without a separate server. Use a clean test copy without a production `config.json`.
 
@@ -524,4 +672,4 @@ Stop terminal 1 with Ctrl+C, start the server afresh and run `.venv/bin/python b
 
 After changing Tailwind classes or CSS run `npm ci && sh build.sh` with Node.js and npm. Review generated files in `static/`. The [Tests workflow](.github/workflows/test.yml) installs Python dependencies on Ubuntu and runs pytest and `docker build .` on pushes and pull requests. Browser and load tests are separate.
 
-**Verification.** 16 pytest tests passed, including a process restart. Starlette warns about deprecated httpx TestClient support. The Chromium test exercised settings validation, cancellation, applying changes, restoring defaults, reconnecting and reloads for both roles, regular and GO ownership, tab isolation, role switching, an invalid token and login, joining, calling a speaker, starting the timer, reacting and withdrawing across all three views. A separate Uvicorn restart test signed out both roles. Mobile viewport tested, no physical phone. In the local benchmark with 20 entries, 100 connections, 25 reconnects and 30 reactions, delivery to all clients took a median 3.89 ms, p95 6.42 ms and maximum 7.99 ms. This was a single loopback measurement without TLS. Capacity will vary. All three YAML files passed Compose schema validation and Caddy 2.6.2 validated both Caddy configurations. Docker build, running Compose services, public certificates, hosted CI and a physical QR scan were not verified.
+**Verification.** 21 pytest tests passed, including a process restart. Starlette warns about deprecated httpx TestClient support. The Chromium test exercised settings validation, cancellation, applying changes, restoring defaults, reconnecting and reloads for both roles, regular and GO ownership, tab isolation, role switching, an invalid token and login, joining, calling a speaker, starting the timer, reacting and withdrawing across all three views. A separate Uvicorn restart test signed out both roles. Mobile viewport tested, no physical phone. In the local benchmark with 20 entries, 100 connections, 25 reconnects and 30 reactions, delivery to all clients took a median 3.89 ms, p95 6.42 ms and maximum 7.99 ms. This was a single loopback measurement without TLS. Capacity will vary. All three YAML files passed Compose schema validation and Caddy 2.6.2 validated both Caddy configurations. Docker build, running Compose services, public certificates, hosted CI and a physical QR scan were not verified.
