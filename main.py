@@ -61,54 +61,30 @@ def public_list_state() -> List[Dict]:
 
 
 # --- WebSockets ---
-class ConnectionManager:
-    def __init__(self):
-        self.active_connections: List[WebSocket] = []
-
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
-        self.active_connections.append(websocket)
-        current_flames = prune_and_count_flames()
-        await websocket.send_json({
-            "list": public_list_state(),
-            "is_frozen": room.is_frozen,
-            "flames_60s": current_flames,
-            "flame_pulse": False,
-        })
-
-    def disconnect(self, websocket: WebSocket):
-        if websocket in self.active_connections:
-            self.active_connections.remove(websocket)
-
-    async def broadcast(self, flame_pulse: bool = False):
-        current_flames = prune_and_count_flames()
-        room.last_flame_count = current_flames
-        payload = {
-            "list": public_list_state(),
-            "is_frozen": room.is_frozen,
-            "flames_60s": current_flames,
-            "flame_pulse": flame_pulse,
-        }
-        stale_connections: List[WebSocket] = []
-        for connection in self.active_connections:
-            try:
-                await connection.send_json(payload)
-            except Exception:
-                stale_connections.append(connection)
-        for conn in stale_connections:
-            self.disconnect(conn)
+from live import ConnectionManager
 
 
-manager = ConnectionManager()
+def snapshot(flame_pulse=False, reaction=False):
+    """Erstellt den öffentlichen Listenstand oder nur die Daten für eine Flammenreaktion."""
+    if reaction:
+        return dict(flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
+    return dict(list=public_list_state(), is_frozen=room.is_frozen,
+                flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
 
 
+manager = ConnectionManager(snapshot)
 async def flame_decay_loop():
     """Aktualisiert den 60s-Zähler im Hintergrund, sobald alte Flammen ablaufen."""
+    heartbeat = 0
     while True:
         await asyncio.sleep(1)
+        if time.monotonic() >= heartbeat:
+            heartbeat = time.monotonic() + 6
+            await manager.heartbeat()
         current_flames = prune_and_count_flames()
         if current_flames != room.last_flame_count:
-            await manager.broadcast(flame_pulse=False)
+            room.last_flame_count = current_flames
+            await manager.broadcast(reaction=True, flame_pulse=False)
 
 
 @asynccontextmanager
@@ -304,7 +280,8 @@ async def trigger_flame(
     room.last_flame_by_client[client_key] = now
     room.flame_timestamps.append(now)
     current_flames = prune_and_count_flames(now)
-    await manager.broadcast(flame_pulse=True)
+    room.last_flame_count = current_flames
+    await manager.broadcast(reaction=True, flame_pulse=True)
     return {"status": "ok", "flames_60s": current_flames}
 
 
@@ -374,6 +351,8 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
+        pass
+    finally:
         manager.disconnect(websocket)
 
 @app.middleware("http")
