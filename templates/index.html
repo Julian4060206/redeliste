@@ -27,6 +27,8 @@
     </style>
     <script src="/static/common.js"></script>
     <script src="/static/session.js?v=2"></script>
+    <link rel="stylesheet" href="/static/beamer.css">
+    <script defer src="/static/beamer.js"></script>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 font-sans antialiased max-w-md mx-auto transition-colors duration-300 flex flex-col min-h-screen">
     {# Verbindungsstatus, Redezeit und aktueller Tagesordnungspunkt #}<div role="status" id="live" class="text-sm text-center mb-2">Verbindung wird aufgebaut …</div>
@@ -85,10 +87,8 @@
             <div class="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-md transition-colors duration-300">
                 <div class="flex justify-between items-center mb-3">
                     <h2 class="text-lg font-semibold">Aktuelle Redeliste</h2>
-                    <button onclick="openBeamerAlwaysOnTop()" class="text-xs bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 px-3 py-1.5 rounded hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors shadow-sm">
-                        📺 Beamer öffnen
-                    </button>
                 </div>
+                {% include "beamer_controls.html" %}
                 <ul id="listContainer" class="space-y-2"></ul>
             </div>
         </div>
@@ -399,29 +399,6 @@
                     ${p.active ? '<span class="text-xs bg-blue-500 text-white px-2 py-1 rounded-full animate-pulse shadow shrink-0">Spricht</span>' : ''}
                 </li>`;
             }).join('');
-        }
-        
-        // --- Beameransicht in einem eigenen Fenster öffnen ---
-        async function openBeamerAlwaysOnTop() {
-            if ('documentPictureInPicture' in window) {
-                try {
-                    const pipWindow = await window.documentPictureInPicture.requestWindow({
-                        width: 350,
-                        height: 600
-                    });
-                    const iframe = document.createElement('iframe');
-                    iframe.src = '/beamer';
-                    iframe.style.width = '100%';
-                    iframe.style.height = '100vh';
-                    iframe.style.border = 'none';
-                    pipWindow.document.body.style.margin = "0";
-                    pipWindow.document.body.appendChild(iframe);
-                    return;
-                } catch (error) {
-                    console.error("PiP blockiert:", error);
-                }
-            }
-            window.open('/beamer', 'Beamer', 'width=350,height=800,left=100,top=100,menubar=no,toolbar=no,location=no');
         }
     </script>
 </body>
