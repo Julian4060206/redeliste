@@ -41,31 +41,23 @@ def get_flame_cooldown_seconds(cfg: Dict) -> float:
 config = load_config()
 
 # --- Veranstaltungsdaten im Arbeitsspeicher ---
-state: List[Dict] = []
-client_counter = 1
-is_frozen = False
-
-# Rollierendes 60-Sekunden-Fenster für Flammen-Reactions & konfigurierbarer Cooldown pro Client
+from runtime import AppState
+room = AppState()
 FLAME_WINDOW_SECONDS = 60.0
 FLAME_COOLDOWN_SECONDS = get_flame_cooldown_seconds(config)
-flame_timestamps: deque[float] = deque()
-last_flame_by_client: Dict[str, float] = {}
-last_flame_count = 0
-
-
 def prune_and_count_flames(now: Optional[float] = None) -> int:
     """Entfernt Zeitstempel älter als 60 Sekunden und gibt die aktuelle Anzahl zurück."""
     if now is None:
         now = time.monotonic()
     cutoff = now - FLAME_WINDOW_SECONDS
-    while flame_timestamps and flame_timestamps[0] <= cutoff:
-        flame_timestamps.popleft()
-    return len(flame_timestamps)
+    while room.flame_timestamps and room.flame_timestamps[0] <= cutoff:
+        room.flame_timestamps.popleft()
+    return len(room.flame_timestamps)
 
 
 def public_list_state() -> List[Dict]:
     """Entfernt interne Besitz-Tokens vor dem Broadcast an alle verbundenen Clients."""
-    return [{k: v for k, v in entry.items() if k != "owner_token"} for entry in state]
+    return [{k: v for k, v in entry.items() if k != "owner_token"} for entry in room.queue]
 
 
 # --- WebSockets ---
@@ -79,7 +71,7 @@ class ConnectionManager:
         current_flames = prune_and_count_flames()
         await websocket.send_json({
             "list": public_list_state(),
-            "is_frozen": is_frozen,
+            "is_frozen": room.is_frozen,
             "flames_60s": current_flames,
             "flame_pulse": False,
         })
@@ -89,12 +81,11 @@ class ConnectionManager:
             self.active_connections.remove(websocket)
 
     async def broadcast(self, flame_pulse: bool = False):
-        global last_flame_count
         current_flames = prune_and_count_flames()
-        last_flame_count = current_flames
+        room.last_flame_count = current_flames
         payload = {
             "list": public_list_state(),
-            "is_frozen": is_frozen,
+            "is_frozen": room.is_frozen,
             "flames_60s": current_flames,
             "flame_pulse": flame_pulse,
         }
@@ -113,11 +104,10 @@ manager = ConnectionManager()
 
 async def flame_decay_loop():
     """Aktualisiert den 60s-Zähler im Hintergrund, sobald alte Flammen ablaufen."""
-    global last_flame_count
     while True:
         await asyncio.sleep(1)
         current_flames = prune_and_count_flames()
-        if current_flames != last_flame_count:
+        if current_flames != room.last_flame_count:
             await manager.broadcast(flame_pulse=False)
 
 
@@ -209,13 +199,12 @@ async def verify_user(x_user_token: Optional[str] = Header(None)):
 @app.post("/api/join")
 async def join_list(req: JoinRequest, x_user_token: Optional[str] = Header(None)):
     # Sortiert normale Meldungen nach Eingang und GO-Anträge mit Vorrang ein.
-    global client_counter, state, is_frozen
     require_user_token(x_user_token)
 
-    if is_frozen and not req.is_go:
+    if room.is_frozen and not req.is_go:
         raise HTTPException(status_code=403, detail="Die Liste ist gesperrt.")
 
-    new_id = client_counter
+    new_id = room.client_counter
     owner_token = secrets.token_urlsafe(16)
     new_entry = {
         "id": new_id,
@@ -229,16 +218,16 @@ async def join_list(req: JoinRequest, x_user_token: Optional[str] = Header(None)
     if req.is_go:
         # Aktiven Beitrag und bereits wartende GO-Anträge an der Spitze belassen.
         insert_idx = 0
-        for i, p in enumerate(state):
+        for i, p in enumerate(room.queue):
             if p.get("active") or p.get("is_go"):
                 insert_idx = i + 1
             else:
                 break
-        state.insert(insert_idx, new_entry)
+        room.queue.insert(insert_idx, new_entry)
     else:
-        state.append(new_entry)
+        room.queue.append(new_entry)
 
-    client_counter += 1
+    room.client_counter += 1
     await manager.broadcast()
     return {"status": "ok", "id": new_id, "owner_token": owner_token}
 
@@ -246,10 +235,9 @@ async def join_list(req: JoinRequest, x_user_token: Optional[str] = Header(None)
 @app.post("/api/leave")
 async def leave_list(req: LeaveRequest, x_user_token: Optional[str] = Header(None)):
     # Entfernt die angegebene Meldung und verteilt die aktualisierte Liste.
-    global state
     require_user_token(x_user_token)
 
-    state = [p for p in state if p["id"] != req.id]
+    room.queue = [p for p in room.queue if p["id"] != req.id]
     await manager.broadcast()
     return {"status": "ok"}
 
@@ -268,7 +256,7 @@ async def toggle_topic(
     if not is_admin and not is_user:
         raise HTTPException(status_code=401, detail="Nicht autorisiert")
 
-    for p in state:
+    for p in room.queue:
         if p["id"] == req.id:
             owns_entry = bool(x_owner_token and p.get("owner_token") == x_owner_token)
             if not is_admin and not owns_entry:
@@ -299,12 +287,12 @@ async def trigger_flame(
     client_key = (x_client_id or "anonymous").strip() or "anonymous"
 
     stale_clients = [
-        cid for cid, ts in last_flame_by_client.items() if now - ts >= FLAME_COOLDOWN_SECONDS
+        cid for cid, ts in room.last_flame_by_client.items() if now - ts >= FLAME_COOLDOWN_SECONDS
     ]
     for cid in stale_clients:
-        del last_flame_by_client[cid]
+        del room.last_flame_by_client[cid]
 
-    last_ts = last_flame_by_client.get(client_key)
+    last_ts = room.last_flame_by_client.get(client_key)
     if FLAME_COOLDOWN_SECONDS > 0 and last_ts is not None and (now - last_ts) < FLAME_COOLDOWN_SECONDS:
         remaining = round(FLAME_COOLDOWN_SECONDS - (now - last_ts), 1)
         raise HTTPException(
@@ -313,8 +301,8 @@ async def trigger_flame(
             headers={"Retry-After": str(max(1, int(remaining) + 1))},
         )
 
-    last_flame_by_client[client_key] = now
-    flame_timestamps.append(now)
+    room.last_flame_by_client[client_key] = now
+    room.flame_timestamps.append(now)
     current_flames = prune_and_count_flames(now)
     await manager.broadcast(flame_pulse=True)
     return {"status": "ok", "flames_60s": current_flames}
@@ -329,49 +317,50 @@ async def admin_action(
     x_admin_token: Optional[str] = Header(None),
 ):
     # Prüft die Berechtigung der Leitung vor jeder Änderung.
-    global state, client_counter, is_frozen
     require_admin_token(x_admin_token)
 
+    if action == "add" and not new_name:
+        new_name = (await request.json()).get("name") if await request.body() else None
     if action == "ping":
         return {"status": "ok"}
 
     elif action == "toggle_freeze":
-        is_frozen = not is_frozen
+        room.is_frozen = not room.is_frozen
 
     elif action == "clear":
-        state.clear()
-        client_counter = 1
+        room.queue.clear()
+        room.client_counter = 1
 
     elif action == "activate":
-        for p in state:
+        for p in room.queue:
             p["active"] = (p["id"] == target_id)
 
     elif action == "toggle_topic":
-        for p in state:
+        for p in room.queue:
             if p["id"] == target_id:
                 p["on_topic"] = not p.get("on_topic", False)
                 break
 
     elif action == "remove":
-        state = [p for p in state if p["id"] != target_id]
+        room.queue = [p for p in room.queue if p["id"] != target_id]
 
     elif action == "reorder":
         try:
             new_order = await request.json()
             if isinstance(new_order, list):
-                state.sort(key=lambda x: new_order.index(x["id"]) if x["id"] in new_order else 999)
+                room.queue.sort(key=lambda x: new_order.index(x["id"]) if x["id"] in new_order else 999)
         except Exception:
             pass
 
     elif action == "add" and new_name:
-        state.append({
-            "id": client_counter,
+        room.queue.append({
+            "id": room.client_counter,
             "name": new_name,
             "active": False,
             "is_go": False,
             "on_topic": False,
         })
-        client_counter += 1
+        room.client_counter += 1
 
     await manager.broadcast()
     return {"status": "ok"}
@@ -386,3 +375,11 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(websocket)
+
+@app.middleware("http")
+async def privacy_headers(request, call_next):
+    # Verhindert das Zwischenspeichern und die Weitergabe der aufgerufenen Adresse.
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
