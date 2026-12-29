@@ -5,8 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }}</title>
     {# Lokal erzeugte Stile für alle Ansichten #}<link rel="stylesheet" href="/static/style.css">
+    <script src="/static/common.js"></script>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 p-4 font-sans antialiased transition-colors duration-300 h-screen overflow-hidden flex flex-col">
+    {# Verbindungsstatus, Redezeit und aktueller Tagesordnungspunkt #}<div role="status" id="live" class="text-sm text-center mb-2">Verbindung wird aufgebaut …</div>
+    <div id="clock" class="text-center font-mono text-2xl mb-2"></div>
+    {# Teilnahmeadresse als lokal erzeugter QR-Code #}{% if qr_enabled %}<img src="/participant.svg" alt="QR-Code zur Teilnahme" width="160" class="mx-auto bg-white mb-4">{% endif %}
+    <h2 id="agenda" class="text-xl font-semibold text-center mb-2"></h2>
 
     <div class="flex justify-between items-center border-b-2 border-blue-600 dark:border-blue-400 pb-2 mb-4 shrink-0 gap-2">
         <h1 class="text-2xl font-bold truncate">Aktuelle Redeliste</h1>
@@ -21,13 +26,9 @@
     </ul>
 
     <script>
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-
-        ws.onmessage = function(event) {
-            const data = JSON.parse(event.data);
+        // --- Projektion der öffentlichen Liste und des Flammenzählers ---
+        subscribe(data => {
             const listElement = document.getElementById("beamerList");
-            listElement.innerHTML = "";
 
             const flameBadge = document.getElementById("beamerFlameBadge");
             const flameCount = document.getElementById("beamerFlameCount");
@@ -41,6 +42,9 @@
                 flameBadge.classList.remove("flex");
             }
 
+            // Bei einer einzelnen Reaktion bleibt die angezeigte Redeliste unverändert.
+            if (!data.list) return;
+            listElement.innerHTML = "";
             if (data.list.length === 0) {
                 listElement.innerHTML = "<li class='text-gray-500 dark:text-gray-400 italic text-center py-4'>Aktuell keine Wortmeldungen</li>";
                 return;
@@ -61,7 +65,7 @@
 
                 li.className = baseClasses;
 
-                let innerHTML = `<span class="truncate mr-2">${person.name}</span>`;
+                let innerHTML = `<span class="truncate mr-2">${escapeName(person.name)}</span>`;
 
                 let badges = `<div class="flex gap-2 shrink-0 items-center">`;
                 if (person.on_topic) {
@@ -78,11 +82,7 @@
                 li.innerHTML = innerHTML + badges;
                 listElement.appendChild(li);
             });
-        };
-
-        ws.onclose = function(e) {
-            setTimeout(function() { window.location.reload(); }, 2000);
-        };
+        });
     </script>
 </body>
 </html>
