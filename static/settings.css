@@ -1,0 +1,50 @@
+/* --- Einstellungen der Versammlungsleitung --- */
+#openSettings, #settingsDialog button {
+    min-height: 44px;
+    padding: .5rem .8rem;
+    border: 1px solid #94a3b8;
+    border-radius: .55rem;
+    font-weight: 600;
+}
+#openSettings { display: block; margin: 0 0 .75rem auto; }
+#settingsResult { margin-bottom: .5rem; text-align: right; }
+#settingsResult:empty, #settingsError:empty { display: none; }
+#settingsDialog {
+    --paper: #fff;
+    --muted: #475569;
+    --danger: #b91c1c;
+    width: min(34rem, 94vw);
+    max-height: 92vh;
+    max-height: 92dvh;
+    margin: auto;
+    padding: 0;
+    border-radius: 1rem;
+    background: var(--paper);
+    color: #172033;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+#settingsDialog::backdrop { background: rgb(15 23 42 / .65); }
+#settingsForm { padding: 1.2rem 1.2rem 0; }
+#settingsForm h2 { font-size: 1.45rem; font-weight: 700; }
+#settingsForm p { color: var(--muted); font-size: .9rem; line-height: 1.45; margin: .35rem 0; }
+#settingsForm fieldset { min-width: 0; border-top: 1px solid #94a3b8; margin-top: 1rem; }
+#settingsForm legend { font-weight: 700; padding-right: .6rem; }
+#settingsForm label { display: block; margin: .65rem 0; min-width: 0; }
+#settingsForm input:not([type=checkbox]) {
+    display: block; width: 100%; padding: .55rem; margin-top: .2rem;
+    border: 1px solid #94a3b8; border-radius: .45rem; background: var(--paper);
+}
+#settingsForm input[type=checkbox] { width: 1.16rem; height: 1.16rem; vertical-align: middle; accent-color: #1d4ed8; }
+.settingsTimes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .65rem; }
+.settingsActions { padding: .6rem 0 1rem; background: var(--paper); }
+.settingsActions div { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: .75rem; }
+#settingsForm #resetSettings { width: 100%; color: var(--danger); overflow-wrap: anywhere; }
+#settingsForm #applySettings { background: #1d4ed8; color: white; border-color: #1d4ed8; }
+#settingsForm #settingsError { color: var(--danger); font-weight: 600; }
+#settingsForm button:disabled { opacity: .6; cursor: wait; }
+#settingsForm :focus-visible, #openSettings:focus-visible { outline: 3px solid #3b82f6; outline-offset: 2px; }
+@media (max-width: 28rem) { .settingsTimes { grid-template-columns: 1fr; gap: 0; } }
+@media (prefers-color-scheme: dark) {
+    #settingsDialog { --paper: #1e293b; --muted: #cbd5e1; --danger: #fca5a5; color: #f8fafc; color-scheme: dark; }
+}

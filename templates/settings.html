@@ -1,0 +1,41 @@
+{# Das native Dialogfenster hält den Tastaturfokus bis zum Schließen im Formular. #}
+<dialog id="settingsDialog" aria-labelledby="settingsHeading" aria-describedby="settingsNote">
+    <form id="settingsForm" autocomplete="off">
+        <h2 id="settingsHeading">Einstellungen</h2>
+        <p id="settingsNote">Änderungen gelten für alle bis zum Serverneustart. Die Datei config.json bleibt unverändert.</p>
+        <label>Titel der Veranstaltung
+            <input name="title" type="text" required maxlength="120" autofocus>
+        </label>
+        <fieldset>
+            <legend>Redezeit</legend>
+            <label><input type="checkbox" name="timer_enabled"> Timer anzeigen</label>
+            <div class="settingsTimes">
+                <label>Regulär (s)<input type="number" name="speech_seconds" min="1" max="86400" required></label>
+                <label>GO (s)<input type="number" name="go_seconds" min="1" max="86400" required></label>
+                <label>Warnung (s)<input type="number" name="warning_seconds" min="0" max="86400" required></label>
+            </div>
+            <p>Neue Redezeiten gelten ab dem nächsten Beitrag. Ausblenden pausiert die Uhr.</p>
+        </fieldset>
+        <fieldset>
+            <legend>Reaktionen und Tagesordnung</legend>
+            <label><input type="checkbox" name="flames_enabled"> Flammen erlauben</label>
+            <label>Sperrfrist pro Sitzung (s)
+                <input type="number" name="flame_cooldown_seconds" min="0" max="86400" step="any" required>
+            </label>
+            <p>Beim Ausschalten werden Zähler und Sperrfristen gelöscht.</p>
+            <label><input type="checkbox" name="agenda_enabled"> Tagesordnungspunkt anzeigen</label>
+        </fieldset>
+        <label>Teilnahme-URL für den QR-Code
+            <input type="url" name="participant_url" placeholder="https://liste.example.org/" maxlength="512" aria-describedby="qrHint">
+        </label>
+        <p id="qrHint">Öffentliche HTTP(S)-Adresse ohne Zugangsdaten, Parameter oder Fragment. Leer lassen, um den QR-Code auszublenden.</p>
+        <div class="settingsActions">
+            <p role="alert" id="settingsError"></p>
+            <button type="button" id="resetSettings">Standardeinstellungen wiederherstellen</button>
+            <div>
+                <button type="button" id="cancelSettings">Abbrechen</button>
+                <button type="submit" id="applySettings">Übernehmen</button>
+            </div>
+        </div>
+    </form>
+</dialog>
