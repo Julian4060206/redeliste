@@ -98,3 +98,16 @@ def test_moderation(client):
     assert first["active"] and first["name"] == "Test2"
     admin(client,"next")
     assert snapshot(client)["list"][0]["id"] == 1
+
+
+def test_timer():
+    """Prüft GO-Zeit, Überziehung, Pause, Verlängerung und Zurücksetzen ohne Wartezeit."""
+    from runtime import Timer
+    timer = Timer()
+    queue = [dict(id=1, active=True, is_go=True)]
+    def at(t, cmd=None):
+        return timer.sync(queue, {}, t, cmd)["seconds"]
+    assert at(0,"start") == 60
+    assert at(61,"pause") == -1
+    assert at(100,"extend") == 29
+    assert at(101,"reset") == 60

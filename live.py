@@ -48,7 +48,7 @@ class ConnectionManager:
         for i in range(0, len(clients), 64):
             await asyncio.gather(*(self.send(ws, text) for ws in clients[i:i+64]))
 
-    async def heartbeat(self):
+    async def heartbeat(self, timer):
         """Sendet im Kurzformat ein Lebenszeichen mit der aktuellen Redezeit."""
         async with self.order:
-            await self.batch([ws for ws in self.clients if ws.query_params.get("compact") == "1"], "ping")
+            await self.batch([ws for ws in self.clients if ws.query_params.get("compact") == "1"], json.dumps({"heartbeat": True, "timer": timer}))

@@ -68,7 +68,8 @@ def snapshot(flame_pulse=False, reaction=False):
     """Erstellt den öffentlichen Listenstand oder nur die Daten für eine Flammenreaktion."""
     if reaction:
         return dict(flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
-    return dict(list=public_list_state(), is_frozen=room.is_frozen,
+    timer = room.timer.sync(room.queue, config, time.monotonic())
+    return dict(timer=timer, list=public_list_state(), is_frozen=room.is_frozen,
                 flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
 
 
@@ -80,7 +81,7 @@ async def flame_decay_loop():
         await asyncio.sleep(1)
         if time.monotonic() >= heartbeat:
             heartbeat = time.monotonic() + 6
-            await manager.heartbeat()
+            await manager.heartbeat(room.timer.sync(room.queue, config, time.monotonic()))
         current_flames = prune_and_count_flames()
         if current_flames != room.last_flame_count:
             room.last_flame_count = current_flames
@@ -302,6 +303,10 @@ async def admin_action(
         raise HTTPException(422, "Name fehlt")
     if action == "ping":
         return {"status": "ok"}
+
+    elif action in ("start", "pause", "reset", "extend"):
+        if not room.timer.sync(room.queue, config, time.monotonic(), action):
+            raise HTTPException(409, "Kein aktiver Beitrag")
 
     elif action == "toggle_freeze":
         room.is_frozen = not room.is_frozen

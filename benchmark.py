@@ -8,9 +8,9 @@ import websockets
 
 async def receive(ws):
     """Überspringt Lebenszeichen, damit nur die eigentlichen Nutzdaten gemessen werden."""
-    while (msg := await ws.recv()) == "ping":
+    while (msg := json.loads(await ws.recv())).get("heartbeat"):
         pass
-    return json.loads(msg)
+    return msg
 
 
 async def connect():
