@@ -36,10 +36,10 @@ Nur Rolle und Token liegen in `sessionStorage`. Browser können diesen Speicher 
 
 ## Installation und Start
 
-Die Befehle verwenden eine POSIX-Shell, Docker mit Compose v2 und für das Bundle Git. Nutze den lokalen Stand `redeliste-de`. Entpacke das ZIP und öffne den Projektordner oder klone das Bundle aus dessen Verzeichnis.
+Die Befehle verwenden eine POSIX-Shell, Docker mit Compose v2 und für das Bundle Git. Nutze den lokalen Stand `redeliste-einstellungen`. Entpacke das ZIP und öffne den Projektordner oder klone das Bundle aus dessen Verzeichnis.
 
 ```sh
-git clone -b redeliste-de redeliste-de.bundle redeliste
+git clone -b redeliste-einstellungen redeliste-einstellungen.bundle redeliste
 cd redeliste
 docker compose version
 ```
@@ -80,7 +80,28 @@ Bearbeite `config.json` vor dem Start. Ersetze beide Platzhalter durch unterschi
 | `participant_url` | Leer deaktiviert den QR-Code. Vollständige erreichbare Adresse wie `https://liste.example.org/` ohne Passwörter oder Tokens eintragen. Der Server erzeugt das SVG lokal. |
 | `agenda_enabled` | Standardmäßig aus, `true` erlaubt den aktuellen Tagesordnungspunkt |
 
-Die neuen Felder sind optional. Verwende JSON-Zahlen und boolesche Werte ohne Anführungszeichen. `python3 -m json.tool config.json >/dev/null` prüft die Syntax. Änderungen greifen beim nächsten Prozessstart.
+Die neuen Felder sind optional. Verwende JSON-Zahlen und boolesche Werte ohne Anführungszeichen. `python3 -m json.tool config.json >/dev/null` prüft die Syntax. Änderungen an der Datei greifen beim nächsten Prozessstart.
+
+### Einstellungen im laufenden Betrieb
+
+1. In `/admin` anmelden und auf „Live“ warten. Oben **⚙ Einstellungen** öffnen. Der Dialog zeigt die aktuell wirksamen Werte. Die Tastatur bleibt im Dialog.
+2. Titel, Zeiten, Sperrfrist, Schalter und Teilnahmeadresse bearbeiten. **Abbrechen** oder Escape verwirft den Entwurf. Mit **Übernehmen** den gesamten Entwurf prüfen und in einem Schritt anwenden. Erst die Antwort des Servers bestätigt den Erfolg.
+3. **Standardeinstellungen wiederherstellen** lädt nach Bestätigung die beim Prozessstart gelesenen Werte einschließlich der Vorgaben für damals fehlende Felder. Der Server liest die Datei dabei nicht erneut. Die Liste und die Anmeldung bleiben bestehen.
+
+Alle verbundenen Ansichten erhalten Änderungen direkt. Auch nach F5 oder einer Neuverbindung gilt der aktuelle Stand. Die Online-Einstellungen liegen nur im RAM. Ein Neustart verwirft sie und lädt die Datei neu. Die beiden Passwörter bleiben ausschließlich über die Startkonfiguration einstellbar.
+
+| Änderung | Auswirkung |
+|---|---|
+| Reguläre Zeit oder GO-Zeit | Der aktive Beitrag behält sein ursprüngliches Zeitbudget, auch bei Timer-Reset. Das neue Budget gilt ab dem nächsten Beitrag. |
+| Warnschwelle | Wirkt sofort, auch während einer Rede. |
+| Timer aus / ein | Pausiert und verbirgt die Uhr. Beim selben Beitrag bleibt die Restzeit erhalten. Mit Start manuell fortsetzen. |
+| Tagesordnung aus / ein | Blendet den Punkt aus und bei erneuter Aktivierung wieder ein. Leeren der Liste entfernt ihn weiterhin. |
+| Flammen aus / ein | Entfernt Zähler und Sperrfristen. Beim Einschalten beginnt der Zähler bei null. Eine neue Sperrfrist gilt ab der nächsten Reaktion. |
+| Teilnahmeadresse | Aktualisiert den QR-Code auf dem Beamer. Eine leere Adresse entfernt ihn. |
+
+Titel mit 1–120 druckbaren Zeichen verwenden. Für reguläre und GO-Beiträge sind ganze Sekunden von 1 bis 86400 möglich, für die Warnschwelle 0 bis 86400. Die Sperrfrist erlaubt auch Dezimalwerte von 0 bis 86400. Die öffentliche HTTP(S)-Adresse darf höchstens 512 Zeichen enthalten und keine Zugangsdaten, Abfrageparameter oder Fragmente. Der Server ruft die Adresse nicht ab. Diese Grenzen auch für die Startdatei beachten. Ältere Dateien ohne die optionalen Felder bleiben verwendbar.
+
+Ändert eine zweite Leitung inzwischen die Werte, verwirft der Server den veralteten Schreibversuch. Dialog schließen und erneut öffnen. Bei fehlender Bestätigung zuerst den aktuellen Stand prüfen. Schreibaktionen werden nicht automatisch wiederholt.
 
 ### Option A – Lokal oder im VPN
 
@@ -189,8 +210,8 @@ docker compose -f compose.multi.yaml ps
 
 ```sh
 git status --short
-git bundle verify ../redeliste-de.bundle
-git fetch ../redeliste-de.bundle redeliste-de
+git bundle verify ../redeliste-einstellungen.bundle
+git fetch ../redeliste-einstellungen.bundle redeliste-einstellungen
 git log --oneline HEAD..FETCH_HEAD
 git merge --ff-only FETCH_HEAD
 ```
@@ -238,7 +259,7 @@ Danach Terminal 1 mit Strg+C stoppen, den Server frisch starten und in Terminal 
 
 Für Änderungen an Tailwind-Klassen oder CSS mit Node.js und npm `npm ci && sh build.sh` ausführen. Die erzeugten Dateien in `static/` mitprüfen. Der Workflow [Tests](.github/workflows/test.yml) installiert auf Ubuntu die Python-Abhängigkeiten, führt pytest und `docker build .` bei Push und Pull Request aus. Browser- und Lasttests laufen separat.
 
-**Prüfstand.** Zehn pytest-Tests bestanden, einschließlich Prozessneustart. Starlette warnt vor dem auslaufenden httpx-Testclient. Der Chromium-Test prüfte F5 für beide Rollen, eigene GO- und normale Meldung, Tabtrennung, Rollenwechsel, ungültigen Token sowie Anmeldung, Meldung, Aufruf, Uhr, Flamme und Rücknahme über alle drei Ansichten. Der separate Neustarttest mit Uvicorn meldete beide Rollen ab. Mobile Fensterbreite getestet, kein physisches Handy. Bei der lokalen Messung mit 20 Einträgen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen betrug der Median 2,87 ms, p95 4,78 ms und das Maximum 7,11 ms bis zum Empfang durch alle. Einzelmessung auf Loopback ohne TLS. Kein Kapazitätsversprechen. Die drei YAML-Dateien wurden gegen das Compose-Schema geprüft und beide Caddy-Konfigurationen mit Caddy 2.6.2 validiert. Docker-Build, laufendes Compose, öffentliche Zertifikate, externe CI und physischer QR-Scan wurden nicht geprüft.
+**Prüfstand.** 16 pytest-Tests bestanden, einschließlich Prozessneustart. Starlette warnt vor dem auslaufenden httpx-Testclient. Der Chromium-Test prüfte den Einstellungsdialog, Fehler, Abbrechen, Übernehmen, Zurücksetzen, Live-Neuverbindung und F5 für beide Rollen, eigene GO- und normale Meldung, Tabtrennung, Rollenwechsel, ungültigen Token sowie Anmeldung, Meldung, Aufruf, Uhr, Flamme und Rücknahme über alle drei Ansichten. Der separate Neustarttest mit Uvicorn meldete beide Rollen ab. Mobile Fensterbreite getestet, kein physisches Handy. Bei der lokalen Messung mit 20 Einträgen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen betrug der Median 3,89 ms, p95 6,42 ms und das Maximum 7,99 ms bis zum Empfang durch alle. Einzelmessung auf Loopback ohne TLS. Kein Kapazitätsversprechen. Die drei YAML-Dateien wurden gegen das Compose-Schema geprüft und beide Caddy-Konfigurationen mit Caddy 2.6.2 validiert. Docker-Build, laufendes Compose, öffentliche Zertifikate, externe CI und physischer QR-Scan wurden nicht geprüft.
 
 ---
 
@@ -280,10 +301,10 @@ Only the role and token enter `sessionStorage`. Browsers can copy this storage w
 
 ## Installation and setup
 
-These commands assume a POSIX shell, Docker with Compose v2 and Git for bundle users. Use the local `redeliste-de` release. Extract the ZIP and enter the project directory or run the following from the directory containing the bundle.
+These commands assume a POSIX shell, Docker with Compose v2 and Git for bundle users. Use the local `redeliste-einstellungen` release. Extract the ZIP and enter the project directory or run the following from the directory containing the bundle.
 
 ```sh
-git clone -b redeliste-de redeliste-de.bundle redeliste
+git clone -b redeliste-einstellungen redeliste-einstellungen.bundle redeliste
 cd redeliste
 docker compose version
 ```
@@ -324,7 +345,28 @@ Edit `config.json` before starting. Replace both placeholders with distinct stro
 | `participant_url` | Empty disables QR. Enter a reachable full address such as `https://list.example.org/` without credentials or tokens. The server generates the SVG locally. |
 | `agenda_enabled` | Off by default, `true` enables the current agenda item |
 
-The added fields are optional. Use unquoted JSON numbers and booleans. Check syntax with `python3 -m json.tool config.json >/dev/null`. Changes take effect at process startup.
+The added fields are optional. Use unquoted JSON numbers and booleans. Check syntax with `python3 -m json.tool config.json >/dev/null`. Changes to the file take effect at process startup.
+
+### Live settings
+
+1. Sign in at `/admin`, wait for “Live” and open **⚙ Einstellungen** at the top. The dialog shows the current settings and keeps keyboard focus inside.
+2. Edit the title, durations, cooldown, switches or participant address. **Abbrechen** (Cancel) or Escape discards the draft. **Übernehmen** (Apply) validates and applies the entire draft in one operation. Wait for confirmation from the server.
+3. **Standardeinstellungen wiederherstellen** (Restore defaults) asks for confirmation and restores the values read at startup, including defaults for fields missing at that time. The server does not reread the file. The queue and sign-in remain intact.
+
+All connected views receive changes immediately. Reloading or reconnecting retrieves the current state. Online settings live only in RAM. A process restart discards them and loads the file again. Both passwords can only be configured at startup.
+
+| Change | Effect |
+|---|---|
+| Regular or GO duration | The active contribution keeps its original allowance, including on timer reset. The next contribution uses the new duration. |
+| Warning threshold | Takes effect immediately, including during a speech. |
+| Timer off / on | Pauses and hides the clock. The same speaker retains the remaining time. Resume manually with Start. |
+| Agenda off / on | Hides and then restores the current item. Clearing the list still removes it. |
+| Flames off / on | Clears the count and cooldowns. Counting starts at zero when enabled again. A new cooldown starts with the next reaction. |
+| Participant address | Updates the QR code on the projector. Leave blank to remove it. |
+
+Use 1–120 printable characters for the title. Regular and GO durations take whole seconds from 1 to 86400. The warning threshold accepts whole seconds from 0 to 86400. The cooldown accepts decimal seconds from 0 to 86400. The public HTTP(S) address is limited to 512 characters and must contain no credentials, query or fragment. The server never fetches it. Observe these limits in the startup file too. Older files without the optional fields remain supported.
+
+If another chair changes the settings while the dialog is open, the server rejects the stale write. Close and reopen the dialog. If confirmation is missing, check the current values before retrying. Writes are never replayed automatically.
 
 ### Option A – Local network or VPN
 
@@ -433,8 +475,8 @@ docker compose -f compose.multi.yaml ps
 
 ```sh
 git status --short
-git bundle verify ../redeliste-de.bundle
-git fetch ../redeliste-de.bundle redeliste-de
+git bundle verify ../redeliste-einstellungen.bundle
+git fetch ../redeliste-einstellungen.bundle redeliste-einstellungen
 git log --oneline HEAD..FETCH_HEAD
 git merge --ff-only FETCH_HEAD
 ```
@@ -482,4 +524,4 @@ Stop terminal 1 with Ctrl+C, start the server afresh and run `.venv/bin/python b
 
 After changing Tailwind classes or CSS run `npm ci && sh build.sh` with Node.js and npm. Review generated files in `static/`. The [Tests workflow](.github/workflows/test.yml) installs Python dependencies on Ubuntu and runs pytest and `docker build .` on pushes and pull requests. Browser and load tests are separate.
 
-**Verification.** Ten pytest tests passed, including a process restart. Starlette warns about deprecated httpx TestClient support. The Chromium test exercised reloads for both roles, regular and GO ownership, tab isolation, role switching, an invalid token and login, joining, calling a speaker, starting the timer, reacting and withdrawing across all three views. A separate Uvicorn restart test signed out both roles. Mobile viewport tested, no physical phone. In the local benchmark with 20 entries, 100 connections, 25 reconnects and 30 reactions, delivery to all clients took a median 2.87 ms, p95 4.78 ms and maximum 7.11 ms. This was a single loopback measurement without TLS. Capacity will vary. All three YAML files passed Compose schema validation and Caddy 2.6.2 validated both Caddy configurations. Docker build, running Compose services, public certificates, hosted CI and a physical QR scan were not verified.
+**Verification.** 16 pytest tests passed, including a process restart. Starlette warns about deprecated httpx TestClient support. The Chromium test exercised settings validation, cancellation, applying changes, restoring defaults, reconnecting and reloads for both roles, regular and GO ownership, tab isolation, role switching, an invalid token and login, joining, calling a speaker, starting the timer, reacting and withdrawing across all three views. A separate Uvicorn restart test signed out both roles. Mobile viewport tested, no physical phone. In the local benchmark with 20 entries, 100 connections, 25 reconnects and 30 reactions, delivery to all clients took a median 3.89 ms, p95 6.42 ms and maximum 7.99 ms. This was a single loopback measurement without TLS. Capacity will vary. All three YAML files passed Compose schema validation and Caddy 2.6.2 validated both Caddy configurations. Docker build, running Compose services, public certificates, hosted CI and a physical QR scan were not verified.

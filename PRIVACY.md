@@ -17,3 +17,11 @@ Beim Wechsel zwischen Teilnahme und Moderation im selben Tab entfernt die Oberfl
 ## Betriebsgrenzen
 
 Die Liste und /ws sind öffentlich im erreichbaren Netz. Nur in einem vertrauenswürdigen Netz betreiben. TLS verwenden. Die Passwörter schützen Aktionen. Keine Proxy-Zugriffsprotokolle, Traces, Aufzeichnungen, Swap, Prozessabbilder oder Browser-Sitzungswiederherstellung aktivieren. Docker Compose verwirft Containerlogs. Caddy speichert TLS-Material. Die alte API akzeptiert weiterhin new_name in der URL, die Oberfläche nutzt den Body. Bei direktem Start --no-access-log --log-level warning verwenden.
+
+## Einstellungen zur Laufzeit
+
+Nur die Leitung darf die Einstellungen über die Verwaltungs-API lesen, ändern und zurücksetzen. Die neun öffentlichen Werte werden über eine feste Feldliste ausgewählt. Sie erscheinen für alle erreichbaren WebSocket-Clients im vollständigen Listenstand. Der Teilnahme-Link ist auch im QR-Code öffentlich. Keine vertraulichen Inhalte in Titel, Adresse oder Tagesordnung eintragen.
+
+Der Server übernimmt ausschließlich geprüfte Werte im RAM. Weder die Konfigurationsdatei noch Browser-Speicher werden zur Ablage der Änderungen verwendet. Zurücksetzen verwendet die beim Prozessstart geladenen Werte. Ein Neustart verwirft alle Online-Änderungen. Der Einstellungsdialog und die zugehörigen Antworten enthalten keine Passwortfelder. Fehlermeldungen der Einstellungs-API geben eingereichte Werte nicht wieder.
+
+Eine deaktivierte Tagesordnung bleibt bis zum Leeren oder Prozessende im RAM. Die Uhr pausiert beim Ausblenden. Das Abschalten der Flammen entfernt die Zeitstempel der Reaktionen und die zugehörigen Sperrfristen.

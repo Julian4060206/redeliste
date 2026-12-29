@@ -1,6 +1,13 @@
 # Redeliste Live
 
-Änderungen gegenüber der gemeinsamen Basis `6cee832`. Den Verlauf zeigt `git log --reverse --oneline 6cee832..redeliste-de`.
+Änderungen gegenüber der gemeinsamen Basis `6cee832`. Den Verlauf zeigt `git log --reverse --oneline 6cee832..redeliste-einstellungen`.
+
+## Einstellungen während der Veranstaltung
+
+- Die Leitung öffnet über das Zahnrad einen responsiven Dialog mit Tastatursteuerung. Änderungen erscheinen live in allen verbundenen Ansichten.
+- Der Server prüft Berechtigung, Feldnamen, Datentypen, Wertebereiche und Teilnahmeadresse vor der Übernahme. Eine Versionsnummer schützt vor konkurrierenden Änderungen aus dem Dialog.
+- Alle neun öffentlichen Einstellungen gelten nur im Arbeitsspeicher. Zurücksetzen stellt die Startwerte wieder her. Passwörter bleiben außerhalb der Einstellungsoberfläche.
+- Das Redezeitbudget bleibt während des aktiven Beitrags erhalten. Das Deaktivieren der Uhr pausiert sie, das Ausblenden der Agenda erhält den aktuellen Punkt. Deaktivierte Flammen verlieren Zähler und Sperrfristen.
 
 ## Teilnahme und Moderation
 
@@ -18,6 +25,6 @@
 ## Betrieb und Tests
 
 - Tailwind CSS und SortableJS liegen lokal bei. Python-Abhängigkeiten und npm-Lockdatei sind festgelegt. Die CI führt pytest und den Docker-Build aus.
-- Zehn automatisierte Tests und der Chromium-Test bestanden. Geprüft wurden unter anderem Rollenwechsel, Neuladen und Besitzzuordnung. Ein zusätzlicher Test mit zwei offenen Tabs bestätigte die Invalidierung beim Prozessneustart.
-- Lokaler Lasttest mit 20 Meldungen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen. Die Zustellung an alle Clients dauerte im Median 2,87 ms, im 95. Perzentil 4,78 ms und maximal 7,11 ms. Messung auf Loopback ohne TLS.
+- 16 automatisierte Tests und der Chromium-Test bestanden. Geprüft wurden unter anderem Rollenwechsel, Neuladen und Besitzzuordnung. Ein zusätzlicher Test mit zwei offenen Tabs bestätigte die Invalidierung beim Prozessneustart.
+- Lokaler Lasttest mit 20 Meldungen, 100 Verbindungen, 25 Neuverbindungen und 30 Reaktionen. Die Zustellung an alle Clients dauerte im Median 3,89 ms, im 95. Perzentil 6,42 ms und maximal 7,99 ms. Messung auf Loopback ohne TLS.
 - Compose-Schema und Caddy-Konfigurationen wurden geprüft. Docker-Laufzeit, externe CI, öffentliche Zertifikate, physischer QR-Scan und ein echtes Mobilgerät wurden nicht getestet.
