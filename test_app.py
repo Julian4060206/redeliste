@@ -111,3 +111,49 @@ def test_timer():
     assert at(61,"pause") == -1
     assert at(100,"extend") == 29
     assert at(101,"reset") == 60
+
+
+def test_options(client):
+    """Prüft die optionalen Funktionen mit unterschiedlichen Einstellungen."""
+    assert client.get("/participant.svg").status_code == 404
+    main.config.update(participant_url="https://example.invalid/",agenda_enabled=True,
+                       timer_enabled=False, flames_enabled=False)
+    assert b"<svg" in client.get("/participant.svg").content
+    assert client.post("/api/reaction/flame",headers=U).status_code == 403
+    client.post("/api/admin/action?action=agenda",headers=A,json={"name":"Testpunkt"})
+    assert snapshot(client)["agenda"] == "Testpunkt"
+    join(client)
+    admin(client,"next")
+    assert snapshot(client)["timer"] is None
+    admin(client,"clear")
+    assert not snapshot(client)["agenda"]
+
+
+# --- Neustart und Sitzungen ---
+def test_process_restart(tmp_path):
+    """Startet zwei getrennte Prozesse im selben Ordner und prüft den leeren Anfangszustand."""
+    import subprocess
+    import sys
+    import os
+    from pathlib import Path
+    script = """
+import main
+from fastapi.testclient import TestClient
+with TestClient(main.app) as c:
+    with c.websocket_connect('/ws?compact=1') as ws:
+        state = ws.receive_json()
+        assert state['list'] == [] and state['flames_60s'] == 0
+        assert not state['is_frozen'] and not state['agenda'] and not state['timer']
+        headers = {'X-User-Token':'user'}
+        assert c.post('/api/join',json={'name':'Test'},headers=headers).is_success
+        assert ws.receive_json()['list']
+        assert c.post('/api/reaction/flame',headers=headers).is_success
+        assert 'list' not in ws.receive_json()
+        assert c.post('/api/admin/action?action=toggle_freeze',headers={'X-Admin-Token':'admin'}).is_success
+"""
+    root = Path(__file__).resolve().parent
+    (tmp_path/"static").symlink_to(root/"static", target_is_directory=True)
+    for _ in range(2):
+        subprocess.run([sys.executable,"-c",script],cwd=tmp_path,check=True,
+                       env={**os.environ,"PYTHONPATH":str(root)},timeout=10)
+    assert list(tmp_path.iterdir()) == [tmp_path/"static"]

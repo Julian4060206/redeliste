@@ -2,5 +2,12 @@
     "title": "Meine Redeliste",
     "admin_password": "dein_sicheres_admin_passwort",
     "user_password": "dein_sicheres_user_passwort",
-    "flame_cooldown_seconds": 5
+    "flame_cooldown_seconds": 5,
+    "timer_enabled": true,
+    "speech_seconds": 180,
+    "go_seconds": 60,
+    "warning_seconds": 15,
+    "participant_url": "",
+    "agenda_enabled": false,
+    "flames_enabled": true
 }

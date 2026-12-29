@@ -43,6 +43,7 @@ config = load_config()
 # --- Veranstaltungsdaten im Arbeitsspeicher ---
 from runtime import AppState
 room = AppState()
+INSTANCE = secrets.token_hex(12)
 FLAME_WINDOW_SECONDS = 60.0
 FLAME_COOLDOWN_SECONDS = get_flame_cooldown_seconds(config)
 def prune_and_count_flames(now: Optional[float] = None) -> int:
@@ -69,7 +70,7 @@ def snapshot(flame_pulse=False, reaction=False):
     if reaction:
         return dict(flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
     timer = room.timer.sync(room.queue, config, time.monotonic())
-    return dict(timer=timer, list=public_list_state(), is_frozen=room.is_frozen,
+    return dict(instance=INSTANCE, agenda=room.agenda, timer=timer, list=public_list_state(), is_frozen=room.is_frozen,
                 flames_60s=prune_and_count_flames(), flame_pulse=flame_pulse)
 
 
@@ -82,6 +83,11 @@ async def flame_decay_loop():
         if time.monotonic() >= heartbeat:
             heartbeat = time.monotonic() + 6
             await manager.heartbeat(room.timer.sync(room.queue, config, time.monotonic()))
+        # Die Sperrfrist kann länger sein als die Anzeige einer Flamme.
+        cutoff = time.monotonic() - FLAME_COOLDOWN_SECONDS
+        room.last_flame_by_client = {
+            key: stamp for key, stamp in room.last_flame_by_client.items() if stamp > cutoff
+        }
         current_flames = prune_and_count_flames()
         if current_flames != room.last_flame_count:
             room.last_flame_count = current_flames
@@ -106,6 +112,25 @@ app = FastAPI(lifespan=lifespan)
 from fastapi.staticfiles import StaticFiles
 app.mount("/static", StaticFiles(directory="static"))
 templates = Jinja2Templates(directory="templates")
+templates.env.globals.update(
+    agenda_enabled=config.get("agenda_enabled", False),
+    flames_enabled=config.get("flames_enabled", True),
+    qr_enabled=bool(config.get("participant_url")),
+)
+
+
+@app.get("/participant.svg")
+async def participant_qr():
+    # Erzeugt den QR-Code direkt aus der konfigurierten Teilnahmeadresse.
+    import qrcode
+    from qrcode.image.svg import SvgPathImage
+    from fastapi.responses import Response
+    url = config.get("participant_url", "")
+    if not url.startswith(("https://", "http://")):
+        raise HTTPException(404)
+    image = qrcode.make(url, image_factory=SvgPathImage)
+    return Response(image.to_string(), media_type="image/svg+xml")
+
 
 
 def require_user_token(x_user_token: Optional[str]):
@@ -260,14 +285,10 @@ async def trigger_flame(
     """Registriert eine Flammen-Reaction mit konfigurierbarem Cooldown pro Client."""
     require_user_token(x_user_token)
 
+    if not config.get("flames_enabled", True):
+        raise HTTPException(403)
     now = time.monotonic()
     client_key = (x_client_id or "anonymous").strip() or "anonymous"
-
-    stale_clients = [
-        cid for cid, ts in room.last_flame_by_client.items() if now - ts >= FLAME_COOLDOWN_SECONDS
-    ]
-    for cid in stale_clients:
-        del room.last_flame_by_client[cid]
 
     last_ts = room.last_flame_by_client.get(client_key)
     if FLAME_COOLDOWN_SECONDS > 0 and last_ts is not None and (now - last_ts) < FLAME_COOLDOWN_SECONDS:
@@ -278,7 +299,8 @@ async def trigger_flame(
             headers={"Retry-After": str(max(1, int(remaining) + 1))},
         )
 
-    room.last_flame_by_client[client_key] = now
+    if FLAME_COOLDOWN_SECONDS:
+        room.last_flame_by_client[client_key] = now
     room.flame_timestamps.append(now)
     current_flames = prune_and_count_flames(now)
     room.last_flame_count = current_flames
@@ -308,11 +330,18 @@ async def admin_action(
         if not room.timer.sync(room.queue, config, time.monotonic(), action):
             raise HTTPException(409, "Kein aktiver Beitrag")
 
+    elif action == "agenda" and config.get("agenda_enabled"):
+        title = (await request.json()).get("name")
+        if not isinstance(title, str) or len(title) > 160:
+            raise HTTPException(422)
+        room.agenda = title.strip()
+
     elif action == "toggle_freeze":
         room.is_frozen = not room.is_frozen
 
     elif action == "clear":
         room.queue.clear()
+        room.agenda = ""
 
     elif action == "rename":
         for row in room.queue:
